@@ -15,7 +15,7 @@ cd 587-Final
 sbatch scripts/00_setup_env.sh        # 在计算节点上建环境（约 30–60 分钟），日志在 logs/rlvr_setup_<作业号>.out
 ```
 
-不要在登录节点上装：vLLM 会下载数 GB 的 CUDA 包，登录节点会直接把进程杀掉。环境建在 `$SCRATCH/rlvr-audit-venv`，模型权重放在 `$SCRATCH/hf_cache`，pip 缓存放在 `$SCRATCH/pip_cache`，因为 home 的空间和文件数配额都很小（Torch 上是 50 GB / 3 万个文件）。想换位置就在提交前设置 `VENV_DIR`、`HF_HOME`。安装作业最后会打印 `nvidia-smi`、torch 的 CUDA 版本和 `cuda available`，并跑一遍测试；`cuda available: True` 才说明驱动支持这版 torch。
+不要在登录节点上装：vLLM 会下载数 GB 的 CUDA 包，登录节点会直接把进程杀掉。Python 用 uv 装的独立 CPython 3.12（自带 C 头文件 `Python.h`）：集群系统自带的 python3 常缺这个头文件，reasoning-gym 的依赖 pycosat 只能从源码编译，vLLM 运行时 Triton 也要现场编译，都离不开它。环境建在 `$SCRATCH/rlvr-audit-venv`，模型权重放在 `$SCRATCH/hf_cache`，pip/uv 缓存和 uv 的 Python 也放在 `$SCRATCH` 下，因为 home 的空间和文件数配额都很小（Torch 上是 50 GB / 3 万个文件）。想换位置就在提交前设置 `VENV_DIR`、`HF_HOME`。安装作业最后会打印 `nvidia-smi`、torch 的 CUDA 版本和 `cuda available`，并跑一遍测试；`cuda available: True` 才说明驱动支持这版 torch。
 
 需要 Python ≥ 3.10、一张 ≥ 24 GB 显存的 GPU（4B 模型 bf16，两模型顺序加载）。Transformers fallback：把 `00_setup_env.sh` 里的 `.[vllm,test]` 改成 `.[hf,test]`，并把配置里的 `engine.backend` 改成 `transformers`（逐条生成，慢很多）。
 
