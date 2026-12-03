@@ -4,5 +4,7 @@
 #SBATCH --mem=8G
 #SBATCH --output=logs/%x_%j.out
 # Figures (artifacts/figures/*.png|pdf) and artifacts/report.md.
-source "${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/scripts/env.sh"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+[ -f "$ROOT/scripts/env.sh" ] || { echo "ERROR: run or submit from the project root (cd 587-Final first). Got: $ROOT" >&2; exit 2; }
+source "$ROOT/scripts/env.sh"
 $RUN report --config "$FROZEN_CONFIG" 2>&1 | tee logs/report.log

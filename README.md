@@ -4,23 +4,31 @@
 
 当前交付状态见 [STATUS.md](STATUS.md)：代码、测试和执行命令已完成，真实推理尚未运行。
 
-## 1. 安装
+## 1. 安装（在集群上，只做一次）
 
 ```bash
-bash scripts/00_setup_env.sh          # 建 .venv，pip install -e ".[vllm,test]"，跑测试
+# Slurm 账户：NYU Torch 上每个作业都要 --account。查自己的账户名，写进 ~/.bashrc 后所有 sbatch 自动带上
+my_slurm_accounts
+echo 'export SBATCH_ACCOUNT=torch_pr_XXX_XXXXX' >> ~/.bashrc && source ~/.bashrc
+
+cd 587-Final
+sbatch scripts/00_setup_env.sh        # 在计算节点上建环境（约 30–60 分钟），日志在 logs/rlvr_setup_<作业号>.out
 ```
 
-需要 Python ≥ 3.10、一张 ≥ 24 GB 显存的 GPU（4B 模型 bf16，两模型顺序加载）、约 20 GB 磁盘放权重。Transformers fallback：`pip install -e ".[hf,test]"`，并把配置里的 `engine.backend` 改成 `transformers`（逐条生成，慢很多）。
+不要在登录节点上装：vLLM 会下载数 GB 的 CUDA 包，登录节点会直接把进程杀掉。环境建在 `$SCRATCH/rlvr-audit-venv`，模型权重放在 `$SCRATCH/hf_cache`，pip 缓存放在 `$SCRATCH/pip_cache`，因为 home 的空间和文件数配额都很小（Torch 上是 50 GB / 3 万个文件）。想换位置就在提交前设置 `VENV_DIR`、`HF_HOME`。安装作业最后会打印 `nvidia-smi`、torch 的 CUDA 版本和 `cuda available`，并跑一遍测试；`cuda available: True` 才说明驱动支持这版 torch。
+
+需要 Python ≥ 3.10、一张 ≥ 24 GB 显存的 GPU（4B 模型 bf16，两模型顺序加载）。Transformers fallback：把 `00_setup_env.sh` 里的 `.[vllm,test]` 改成 `.[hf,test]`，并把配置里的 `engine.backend` 改成 `transformers`（逐条生成，慢很多）。
 
 ## 2. 一键运行（HPC）
 
-`scripts/` 下每个阶段一个 `.sh`，`run_all.sh` 串起全部阶段。每个脚本都可以直接 `bash` 运行，也可以在项目根目录 `sbatch` 提交（`#SBATCH` 头里的 account/partition 按集群填写）。
+`scripts/` 下每个阶段一个 `.sh`，`run_all.sh` 串起全部阶段。所有脚本都要在项目根目录（`587-Final`）里运行或提交，日志写在 `logs/`。
 
 ```bash
-bash scripts/run_all.sh                     # 第一次：preflight + pilot，然后停下等人工审阅
+sbatch scripts/run_all.sh                   # 第一次：preflight + pilot，然后停下等人工审阅
 # 阅读 artifacts/pilot/pilot_review.md（≥10 条真实输出）和 pilot_summary.json
-MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh
-bash scripts/run_all.sh                     # 第二次：collect → score → reference → replay/control → 图和报告
+MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh   # 几秒钟，在登录节点运行即可
+sbatch scripts/run_all.sh                   # 第二次：collect → score → reference → replay/control → 图和报告
+squeue -u $USER                             # 看作业状态；tail -f logs/rlvr_all_<作业号>.out 看进度
 ```
 
 冻结这一步刻意保留为人工步骤：规范要求先抽查输出、确认 verifier 和截断规则，再冻结。

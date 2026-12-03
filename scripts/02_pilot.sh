@@ -4,12 +4,13 @@
 #SBATCH --time=02:00:00
 #SBATCH --mem=48G
 #SBATCH --output=logs/%x_%j.out
-##SBATCH --account=YOUR_ACCOUNT
-##SBATCH --partition=YOUR_GPU_PARTITION
+# account: set SBATCH_ACCOUNT in ~/.bashrc (see README) or pass sbatch --account=...
 # Pilot: 24 questions x 8 rollouts x 2 models at max_new_tokens=4096 (counts toward the physical budget).
 # Extra round (e.g. truncation > 5%):  PILOT_ROUND=2 PILOT_MAX_NEW_TOKENS=8192 sbatch scripts/02_pilot.sh
 # After the single allowed difficulty change:  PILOT_ROUND=3 sbatch scripts/02_pilot.sh
-source "${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/scripts/env.sh"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+[ -f "$ROOT/scripts/env.sh" ] || { echo "ERROR: run or submit from the project root (cd 587-Final first). Got: $ROOT" >&2; exit 2; }
+source "$ROOT/scripts/env.sh"
 ARGS=(--round "${PILOT_ROUND:-1}")
 if [ -n "${PILOT_MAX_NEW_TOKENS:-}" ]; then ARGS+=(--max-new-tokens "$PILOT_MAX_NEW_TOKENS"); fi
 $RUN pilot --config "$DEFAULT_CONFIG" "${ARGS[@]}" 2>&1 | tee "logs/pilot_round${PILOT_ROUND:-1}.log"

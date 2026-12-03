@@ -4,14 +4,15 @@
 #SBATCH --time=48:00:00
 #SBATCH --mem=48G
 #SBATCH --output=logs/%x_%j.out
-##SBATCH --account=YOUR_ACCOUNT
-##SBATCH --partition=YOUR_GPU_PARTITION
+# account: set SBATCH_ACCOUNT in ~/.bashrc (see README) or pass sbatch --account=...
 # Master script. Run it twice:
 #   1st run (no configs/frozen.yaml yet): preflight + pilot, then stops for the human review/freeze step.
 #   after `MAX_NEW_TOKENS=... bash scripts/03_freeze.sh`:
 #   2nd run: collect audit + reference -> score -> reference analysis -> replay/control -> figures + report.
 # Every stage resumes, so re-running after a timeout continues where it stopped.
-source "${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/scripts/env.sh"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+[ -f "$ROOT/scripts/env.sh" ] || { echo "ERROR: run or submit from the project root (cd 587-Final first). Got: $ROOT" >&2; exit 2; }
+source "$ROOT/scripts/env.sh"
 S="$PROJECT_ROOT/scripts"
 
 bash "$S/01_preflight.sh"

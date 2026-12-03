@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
 # Shared environment for every stage script. Sourced, not executed.
-# Works both with `bash scripts/XX.sh` and `sbatch scripts/XX.sh` submitted from the project root.
+# Works with `bash scripts/XX.sh` and with `sbatch scripts/XX.sh` submitted FROM THE PROJECT ROOT.
 set -euo pipefail
 PROJECT_ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+if [ ! -f "$PROJECT_ROOT/scripts/env.sh" ]; then
+  echo "ERROR: submit jobs from the project root (cd 587-Final; sbatch scripts/...). Got: $PROJECT_ROOT" >&2
+  exit 2
+fi
 cd "$PROJECT_ROOT"
-if [ -f .venv/bin/activate ]; then
+# Big, many-file things go to $SCRATCH (home quotas are small, e.g. 50 GB / 30k files on NYU Torch).
+STORE="${SCRATCH:-$PROJECT_ROOT}"
+export VENV_DIR="${VENV_DIR:-$STORE/rlvr-audit-venv}"
+export HF_HOME="${HF_HOME:-$STORE/hf_cache}"
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-$STORE/pip_cache}"
+mkdir -p "$HF_HOME" "$PIP_CACHE_DIR" logs
+if [ -f "$VENV_DIR/bin/activate" ]; then
   # shellcheck disable=SC1091
-  source .venv/bin/activate
+  source "$VENV_DIR/bin/activate"
 fi
 export DEFAULT_CONFIG="${DEFAULT_CONFIG:-configs/countdown_default.yaml}"
 export FROZEN_CONFIG="${FROZEN_CONFIG:-configs/frozen.yaml}"
 export PYTHONUNBUFFERED=1
 export PYTHONPATH="$PROJECT_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
-# export HF_HOME=/path/with/20GB/free     # model weights (~16 GB for both models)
-mkdir -p logs
 RUN="python -m rlvr_audit"

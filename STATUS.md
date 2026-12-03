@@ -37,9 +37,9 @@
 
 ## 下一条执行命令
 
-在有 GPU 和网络的机器上（项目根目录）：
+在集群上、项目根目录里（README 第 1 节先设置好 `SBATCH_ACCOUNT`）：
 
 ```bash
-bash scripts/00_setup_env.sh
-bash scripts/run_all.sh          # 或：sbatch scripts/run_all.sh
+sbatch scripts/00_setup_env.sh   # 建环境，在计算节点上跑
+sbatch scripts/run_all.sh        # 环境建好后
 ```
