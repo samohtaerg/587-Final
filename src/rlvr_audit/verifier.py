@@ -1,0 +1,327 @@
+"""Strict binary verifier for Countdown answers.
+
+Rules (version countdown-strict-v1):
+  1. Only the last non-empty line is inspected; it must match ``FINAL: <expression>``
+     (case-sensitive, no markup).
+  2. The glyphs U+00D7 (x), U+00F7 (/) and U+2212 (minus) are mapped to * / -.
+     No other normalisation is applied.
+  3. The expression is parsed with ``ast`` (never ``eval``). Allowed nodes: decimal
+     integer literals, parentheses, binary + - * /. Unary minus is rejected unless
+     ``allow_unary`` is set (it is not, in the frozen experiment).
+  4. The multiset of integer literals must equal the multiset of given numbers.
+  5. Evaluation uses exact rationals; division by zero fails; the value must equal
+     the target exactly.
+  6. A truncated output (finish_reason == "length") is a failure regardless of content.
+"""
+from __future__ import annotations
+
+import ast
+import re
+from collections import Counter
+from dataclasses import asdict, dataclass
+from fractions import Fraction
+from typing import Optional
+
+VERIFIER_VERSION = "countdown-strict-v1"
+MAX_EXPR_CHARS = 512
+
+FAILURE_REASONS = (
+    "truncated",
+    "missing_final",
+    "format_error",
+    "illegal_ast",
+    "number_mismatch",
+    "division_by_zero",
+    "wrong_value",
+)
+
+_FINAL_RE = re.compile(r"^FINAL:[ \t]*(.*?)[ \t]*$")
+_UNICODE_OPS = {"×": "*", "÷": "/", "−": "-"}
+_INT_LITERAL_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+_BINOPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
+
+
+@dataclass(frozen=True)
+class VerifyResult:
+    correct: int
+    failure_reason: Optional[str]
+    failure_detail: Optional[str]
+    extracted_expression: Optional[str]
+    value: Optional[str]
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+class _Reject(Exception):
+    def __init__(self, reason: str, detail: str):
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
+
+
+def last_nonempty_line(text: str) -> Optional[str]:
+    for line in reversed(text.splitlines()):
+        if line.strip():
+            return line.strip()
+    return None
+
+
+def extract_final(text: str) -> tuple[Optional[str], Optional[str]]:
+    """Return (expression, None) or (None, failure_reason)."""
+    line = last_nonempty_line(text or "")
+    if line is None:
+        return None, "missing_final"
+    m = _FINAL_RE.match(line)
+    if m is None:
+        return None, "missing_final"
+    return m.group(1), None
+
+
+def normalize_expression(expr: str) -> str:
+    for src, dst in _UNICODE_OPS.items():
+        expr = expr.replace(src, dst)
+    return expr.strip()
+
+
+def parse_expression(expr: str, allow_unary: bool = False) -> tuple[ast.Expression, list[int]]:
+    """Parse and validate; returns (tree, integer literals in source order). Raises _Reject."""
+    if not expr:
+        raise _Reject("format_error", "empty expression")
+    if len(expr) > MAX_EXPR_CHARS:
+        raise _Reject("format_error", f"expression longer than {MAX_EXPR_CHARS} chars")
+    try:
+        tree = ast.parse(expr, mode="eval")
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+        raise _Reject("format_error", f"unparseable: {type(exc).__name__}") from None
+
+    literals: list[int] = []
+    stack: list[ast.AST] = [tree.body]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.BinOp):
+            if type(node.op) not in _BINOPS:
+                raise _Reject("illegal_ast", f"operator {type(node.op).__name__}")
+            stack.append(node.right)
+            stack.append(node.left)
+        elif isinstance(node, ast.UnaryOp):
+            if allow_unary and isinstance(node.op, ast.USub):
+                stack.append(node.operand)
+            else:
+                raise _Reject("illegal_ast", f"unary {type(node.op).__name__}")
+        elif isinstance(node, ast.Constant):
+            if type(node.value) is not int:  # excludes bool, float, complex, str, bytes, None
+                raise _Reject("illegal_ast", f"literal of type {type(node.value).__name__}")
+            segment = ast.get_source_segment(expr, node)
+            if segment is None or not _INT_LITERAL_RE.match(segment):
+                raise _Reject("illegal_ast", f"non-decimal integer literal {segment!r}")
+            literals.append(node.value)
+        else:
+            raise _Reject("illegal_ast", f"node {type(node).__name__}")
+    # literals were collected in a DFS that visits left before right
+    return tree, literals
+
+
+def evaluate_exact(node: ast.AST) -> Fraction:
+    if isinstance(node, ast.Expression):
+        return evaluate_exact(node.body)
+    if isinstance(node, ast.Constant):
+        return Fraction(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return -evaluate_exact(node.operand)
+    if isinstance(node, ast.BinOp):
+        left = evaluate_exact(node.left)
+        right = evaluate_exact(node.right)
+        if isinstance(node.op, ast.Add):
+            return left + right
+        if isinstance(node.op, ast.Sub):
+            return left - right
+        if isinstance(node.op, ast.Mult):
+            return left * right
+        if isinstance(node.op, ast.Div):
+            if right == 0:
+                raise ZeroDivisionError
+            return left / right
+    raise _Reject("illegal_ast", f"node {type(node).__name__}")  # unreachable after parse
+
+
+def _multiset_detail(used: list[int], given: list[int]) -> str:
+    cu, cg = Counter(used), Counter(given)
+    missing = sorted((cg - cu).elements())
+    extra = sorted((cu - cg).elements())
+    return f"missing={missing} extra={extra}"
+
+
+def verify(raw_output: Optional[str], numbers: list[int], target: int, truncated: bool,
+           allow_unary: bool = False) -> VerifyResult:
+    expr, reason = extract_final(raw_output or "")
+    if truncated:
+        return VerifyResult(0, "truncated", "finish_reason=length", expr, None)
+    if expr is None:
+        return VerifyResult(0, reason, "last non-empty line is not 'FINAL: <expression>'", None, None)
+    normalized = normalize_expression(expr)
+    try:
+        tree, literals = parse_expression(normalized, allow_unary=allow_unary)
+    except _Reject as rej:
+        return VerifyResult(0, rej.reason, rej.detail, expr, None)
+    if Counter(literals) != Counter(int(x) for x in numbers):
+        return VerifyResult(0, "number_mismatch", _multiset_detail(literals, list(numbers)), expr, None)
+    try:
+        value = evaluate_exact(tree)
+    except ZeroDivisionError:
+        return VerifyResult(0, "division_by_zero", "division by zero", expr, None)
+    if value != Fraction(int(target)):
+        return VerifyResult(0, "wrong_value", f"value={value} target={target}", expr, str(value))
+    return VerifyResult(1, None, None, expr, str(value))
+
+
+# ----------------------------------------------------------------------------- generator solutions
+# reasoning-gym prints its reference solution with sympy, which sometimes emits a
+# leading unary minus (e.g. "-11 + 57*(100 + 21)/(11*11)"). Such a solution is still
+# a valid witness after an exact algebraic rewrite that removes every unary minus.
+# This is used only to check that each question is solvable under the strict rules.
+class _Unrewritable(Exception):
+    pass
+
+
+@dataclass
+class _Num:
+    value: int
+
+
+@dataclass
+class _Sum:
+    pos: list
+    neg: list
+
+
+@dataclass
+class _Prod:
+    num: list
+    den: list
+
+
+def _terms(t):
+    return (list(t.pos), list(t.neg)) if isinstance(t, _Sum) else ([t], [])
+
+
+def _factors(t):
+    return (list(t.num), list(t.den)) if isinstance(t, _Prod) else ([t], [])
+
+
+def _make_sum(pos: list, neg: list):
+    if pos:
+        return _Sum(pos, neg)
+    for i, term in enumerate(neg):
+        flipped = _negate(term)
+        if flipped is not None:
+            return _Sum([flipped], neg[:i] + neg[i + 1:])
+    raise _Unrewritable("sum without a positive term")
+
+
+def _negate(t):
+    """Unary-free tree whose value is -value(t), or None."""
+    if isinstance(t, _Num):
+        return None
+    if isinstance(t, _Sum):
+        if t.neg:
+            return _Sum(list(t.neg), list(t.pos))
+        for i, term in enumerate(t.pos):
+            flipped = _negate(term)
+            if flipped is not None:
+                return _Sum([flipped], t.pos[:i] + t.pos[i + 1:])
+        return None
+    if isinstance(t, _Prod):
+        for i, f in enumerate(t.num):
+            nf = _negate(f)
+            if nf is not None:
+                return _Prod(t.num[:i] + [nf] + t.num[i + 1:], list(t.den))
+        for i, f in enumerate(t.den):
+            nf = _negate(f)
+            if nf is not None:
+                return _Prod(list(t.num), t.den[:i] + [nf] + t.den[i + 1:])
+        return None
+    raise TypeError(t)
+
+
+def _signed_terms(sign: int, t) -> tuple[list, list]:
+    pos, neg = _terms(t)
+    return (pos, neg) if sign > 0 else (neg, pos)
+
+
+def _build(node) -> tuple[int, object]:
+    """Return (sign, tree) with value(node) == sign * value(tree) and tree unary-free."""
+    if isinstance(node, ast.Expression):
+        return _build(node.body)
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return 1, _Num(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        s, t = _build(node.operand)
+        return -s, t
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+        ls, lt = _build(node.left)
+        rs, rt = _build(node.right)
+        if isinstance(node.op, ast.Sub):
+            rs = -rs
+        lp, ln = _signed_terms(ls, lt)
+        rp, rn = _signed_terms(rs, rt)
+        pos, neg = lp + rp, ln + rn
+        if pos:
+            return 1, (pos[0] if len(pos) == 1 and not neg else _Sum(pos, neg))
+        try:  # all terms negative: absorb the sign into one term if possible
+            return 1, _make_sum([], neg)
+        except _Unrewritable:
+            return -1, (neg[0] if len(neg) == 1 else _Sum(neg, []))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Div)):
+        ls, lt = _build(node.left)
+        rs, rt = _build(node.right)
+        ln_, ld = _factors(lt)
+        rn_, rd = _factors(rt)
+        if isinstance(node.op, ast.Mult):
+            return ls * rs, _Prod(ln_ + rn_, ld + rd)
+        return ls * rs, _Prod(ln_ + rd, ld + rn_)
+    raise _Unrewritable(f"unsupported node {type(node).__name__}")
+
+
+def _build_positive(node):
+    sign, tree = _build(node)
+    if sign > 0:
+        return tree
+    flipped = _negate(tree)
+    if flipped is None:
+        raise _Unrewritable("cannot absorb overall sign")
+    return flipped
+
+
+def _fmt(t, as_factor: bool = False) -> str:
+    if isinstance(t, _Num):
+        return str(t.value)
+    if isinstance(t, _Sum):
+        s = " + ".join(_fmt(p) for p in t.pos) + "".join(" - " + _fmt(n) for n in t.neg)
+        return f"({s})" if as_factor else s
+    if isinstance(t, _Prod):
+        return " * ".join(_fmt(f, True) for f in t.num) + "".join(" / " + _fmt(f, True) for f in t.den)
+    raise TypeError(t)
+
+
+def rewrite_without_unary(expr: str) -> Optional[str]:
+    """Exact rewrite of an expression into the strict grammar, or None if impossible."""
+    try:
+        tree, _ = parse_expression(normalize_expression(expr), allow_unary=True)
+        return _fmt(_build_positive(tree))
+    except (_Reject, _Unrewritable):
+        return None
+
+
+def check_generator_solution(solution: str, numbers: list[int], target: int) -> dict:
+    strict = verify(f"FINAL: {solution}", numbers, target, truncated=False)
+    rewritten = solution if strict.correct else rewrite_without_unary(solution)
+    rewritten_ok = False
+    if rewritten is not None:
+        rewritten_ok = bool(verify(f"FINAL: {rewritten}", numbers, target, truncated=False).correct)
+    return {
+        "strict_ok": bool(strict.correct),
+        "strict_failure": strict.failure_reason,
+        "witness_expression": rewritten,
+        "witness_ok": rewritten_ok,
+    }

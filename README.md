@@ -1,0 +1,96 @@
+# rlvr-audit：同一 task 内 RLVR 收益异质性的真实 LLM 审计
+
+研究问题：在 Countdown 这个 task 内，GRPO 模型相对 base 模型的单题成功率改善 Δ(X)=q(X)−p(X) 在题与题之间差多少（W = Var Δ(X)）；在有限生成预算下，把预算分给更多题目还是更多重复，如何影响对 W 的估计。
+
+当前交付状态见 [STATUS.md](STATUS.md)：代码、测试和执行命令已完成，真实推理尚未运行。
+
+## 1. 安装
+
+```bash
+bash scripts/00_setup_env.sh          # 建 .venv，pip install -e ".[vllm,test]"，跑测试
+```
+
+需要 Python ≥ 3.10、一张 ≥ 24 GB 显存的 GPU（4B 模型 bf16，两模型顺序加载）、约 20 GB 磁盘放权重。Transformers fallback：`pip install -e ".[hf,test]"`，并把配置里的 `engine.backend` 改成 `transformers`（逐条生成，慢很多）。
+
+## 2. 一键运行（HPC）
+
+`scripts/` 下每个阶段一个 `.sh`，`run_all.sh` 串起全部阶段。每个脚本都可以直接 `bash` 运行，也可以在项目根目录 `sbatch` 提交（`#SBATCH` 头里的 account/partition 按集群填写）。
+
+```bash
+bash scripts/run_all.sh                     # 第一次：preflight + pilot，然后停下等人工审阅
+# 阅读 artifacts/pilot/pilot_review.md（≥10 条真实输出）和 pilot_summary.json
+MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh
+bash scripts/run_all.sh                     # 第二次：collect → score → reference → replay/control → 图和报告
+```
+
+冻结这一步刻意保留为人工步骤：规范要求先抽查输出、确认 verifier 和截断规则，再冻结。
+
+各阶段对应的 CLI：
+
+```bash
+python -m rlvr_audit preflight --config configs/countdown_default.yaml
+python -m rlvr_audit pilot --config configs/countdown_default.yaml [--round 2 --max-new-tokens 8192]
+python -m rlvr_audit freeze --config configs/countdown_default.yaml --max-new-tokens 4096 --reviewed
+python -m rlvr_audit collect --config configs/frozen.yaml --pool audit --resume
+python -m rlvr_audit collect --config configs/frozen.yaml --pool reference --resume
+python -m rlvr_audit score --config configs/frozen.yaml
+python -m rlvr_audit analyze-reference --config configs/frozen.yaml
+python -m rlvr_audit replay --config configs/frozen.yaml
+python -m rlvr_audit report --config configs/frozen.yaml
+```
+
+退出码：0 正常；2 配置/冻结/数据完整性错误；3 达到物理预算上限（进度已保存，`run_all.sh` 会自动转入标记为 partial 的描述性分析）。
+
+## 3. 阶段与纪律
+
+| 阶段 | 做什么 | 强制检查 |
+|---|---|---|
+| preflight | GPU、依赖、Hub 可达性、模型 SHA、lineage（model card `base_model` 与 README 关键词）、tokenizer 文件 blob 是否一致、生成器版本与源码 hash、题目种子区间、预算、各预算下各设计的可行性、β 表、tail 区间分辨极限 | 不做任何推理 |
+| pilot | 24 题 × 8 次 × 2 模型；输出准确率、截断率、失败原因、长度分位数、吞吐、`max_new_tokens` 建议，写 `pilot_review.md` | 计入物理预算；最多一次题型难度调整（第 3 轮）；额外轮次使用新题 |
+| freeze | 写 `configs/frozen.yaml`（钉死模型/tokenizer SHA、stop token id、`max_new_tokens`、verifier 版本、生成器信息、预算投影）和 `artifacts/manifest.json`；此时才生成正式 audit/reference 题目 | 需要 `--reviewed`；pilot 投影超上限时需要 `--acknowledge-budget-risk`；不覆盖已有冻结文件 |
+| collect | 逐模型生成；原始输出先落盘（追加写 + fsync）再记账；按相同 request_id 和 seed 重试；失败记为缺失 | 校验 freeze hash、题目文件 hash、引擎版本一致；每块请求按最坏情况（全部写满 `max_new_tokens`）预留 token，因此上限不会被突破 |
+| score | 版本化 verifier 判分，写 `scores_<version>.parquet` 与 `scores.parquet` | 不修改原始记录；失败请求的 `correct` 为空，从不记为答错 |
+| analyze-reference | reference 池全部生成：μ̂、naive、噪声修正、Ŵ_count、Ŵ_pair、题目级 bootstrap 区间、Hoeffding 区间；另给 audit 全库描述值 | 标注 approximate；不把参考点估计当真值 |
+| replay | 200 次受限访问回放（uniform n=4/8/16/32、multidepth 32/8/4 及其 tail 区间）+ 两个 same-checkpoint 控制 | 设计一次性提交 record_id 与深度后才拿到结果；同一回放内题目与生成记录不复用；reference 池不可访问 |
+| report | 四组图 + `report.md` | mock 数据或 partial 运行会在图和报告上加水印 |
+
+## 4. 估计对象（与代码对应）
+
+- `estimators.w_count`：Ŵ_count = 样本方差(d_i) − mean(v̂_i)，v̂_i = q̂(1−q̂)/(n_R−1) + p̂(1−p̂)/(n_B−1)。population W 的无偏估计，允许各题深度不同，结果不截断。
+- `estimators.w_fixed_panel`：固定题表版本（分母 m，修正 (1−1/m)·mean v̂），字段名全部以 `fixed_panel_` 开头。
+- `estimators.pair_products`：U = A·B/2，A、B 为两个不重叠 rollout 半区上的对比估计。一个 pair 的成本是 4n 次生成。
+- `tail_bounds.tail_interval`：每个 scale 用 Clopper–Pearson（α/J），β_j(h)=min(1, 2exp(−n_j h²/2))，构造单调包络并逐段精确积分；只返回区间，不返回点估计。
+- 测试里用精确有理数枚举验证 E[Ŵ_count]=W 与 E[U]=W。
+
+## 5. 实现中的固定选择（冻结前可改，冻结后不可改）
+
+- 输入格式 `chatml_shared`：由本项目代码拼出同一个 ChatML 字符串（`<|im_start|>user … <|im_end|>\n<|im_start|>assistant\n`），两模型收到逐字节相同的输入；两侧 tokenizer 自带的 chat template 都不使用。可改为 `plain`。
+- 停止规则：`<|im_end|>` 与 `<|endoftext|>` 按各自 tokenizer 解析成 id，要求两侧 id 相同、且各自 EOS 在集合内；vLLM 用 `generation_config="vllm"`，Transformers 用全新的 `GenerationConfig`，两种后端都忽略模型仓库里的默认采样参数。`top_k=-1` 在 vLLM 中换成当前版本的“关闭”取值，在 Transformers 中换成 0。
+- Verifier `countdown-strict-v1`：只看最后一个非空行，大小写敏感的 `FINAL:`；只把 `×`、`÷`、`−` 三个 Unicode 运算符映射为 ASCII；不接受 Markdown 包裹、`= 结果` 尾巴、末尾句号、一元负号、浮点、`1_000`/十六进制字面量；截断一律判错。
+- 生成器：reasoning-gym 0.1.25 的 Countdown，题目 `idx` 的种子是 `dataset_seed + idx`。每个池占一个宽 10⁶ 的种子块（pilot 1，pilot_r2 2，pilot_r3 3，audit 10，reference 20），preflight 检查区间不重叠。约 2.3%–2.4% 的生成器参考解以一元负号开头（sympy 打印方式）；代码把它们精确改写为不含一元负号的等价式，并用严格 verifier 复核每一题都可解。
+- 请求 seed：`sha256(master_seed | pool | record_id | model_revision | rollout_index)`，与 Python 进程无关。
+
+## 6. 产物
+
+```text
+artifacts/
+  preflight/preflight.{json,md}
+  pilot/{pilot_summary.json, pilot_review.md, pilot_log.json, model_specs.json}
+  manifest.json            # 冻结 hash、模型 SHA、生成器、decode、题目文件 hash、每次 collect 的引擎指纹与实际 engine 参数
+  questions.jsonl, questions/<pool>.jsonl
+  generations/<pool>/<role>.jsonl   # 原始输出，追加写
+  scores.parquet, scores_<verifier_version>.parquet
+  physical_costs.json      # 物理调用、失败尝试、输出 token、墙钟时间；按 run 分账
+  reference_summary.json
+  replay_results.parquet, control_results.parquet, replay_consumption.parquet
+  figures/fig{1..4}_*.{png,pdf}
+  report.md
+```
+
+## 7. 测试
+
+```bash
+python -m pytest -q        # 76 个测试，约 10 秒
+```
+
+覆盖 verifier 边界与注入、估计器手算表与精确枚举、预算与隔离、tail bound 边界与积分因子、resume 不重复生成/计分、失败请求不算答错、控制组两臂不共享生成记录。`tests/test_pipeline_smoke.py` 用仅限测试的 mock 后端在临时目录里把全部 CLI 阶段跑一遍；mock 需要环境变量 `RLVR_AUDIT_ALLOW_MOCK=1`，其输出带 `backend: mock` 标记，报告会打上醒目水印。

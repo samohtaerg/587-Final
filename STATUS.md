@@ -1,0 +1,45 @@
+# 交付状态：implementation-only（2026-12-03）
+
+## 未运行的部分与原因
+
+真实 LLM 推理一次也没有运行，因此本项目目前没有任何真实实验结果。开发环境的情况：
+
+- 没有 GPU，也没有安装 vLLM / torch；
+- 网络代理拒绝访问 huggingface.co，因此无法下载权重，也无法核对两个模型仓库的 commit SHA、model card lineage 和 tokenizer 文件；
+- 用户本机的 Linux 工作区因磁盘剩余空间不足无法启动（需要最多 17 GB），代码是在云端工作区写好后复制到本文件夹的。
+
+规范第 2.1 节要求运行前重新核对 `Thinking-Space/Qwen3-4B-Base-GRPO` 的 lineage 并记录 SHA。这一步由 `preflight` 在有网络的机器上自动完成，结果写进 `artifacts/preflight/preflight.md`。
+
+## 已通过的检查
+
+- 76 个单元测试 / 端到端测试全部通过（Python 3.13，numpy 2.5，pandas 3.0，scipy 1.18，reasoning-gym 0.1.25）。
+- 用两个不同种子各生成 20,000 道 Countdown 题：每一道的生成器参考解都能在严格语法下复核为正确（2.3%–2.4% 需要把一元负号精确改写掉）。
+- 估计器无偏性：Ŵ_count（含各题深度不同的情形）与配对乘积 U 的期望，用精确有理数枚举逐项等于 W。
+- mock 后端下完整跑通两遍 `scripts/run_all.sh`（第一遍停在人工冻结点，第二遍到图和报告），并在默认规模（33,152 条记录）下跑通 replay：20 次回放约 6 秒，200 次预计约 1 分钟。
+
+## preflight 在拿到任何数据之前已经确定的事实
+
+这些结论只依赖配置，与模型输出无关（详见 `python -m rlvr_audit preflight` 的输出）：
+
+1. **tail-based 区间在默认设计下无法给出任何 certified 标签。** 深度 [32, 8, 4] 配阈值 [0.10, 0.20, 0.40] 时，β_j(h) 只有在 h ≥ 0.32（n=32）或 h ≥ 0.64（n=8、4）时才小于 1，此时所有 a_j − h 都小于 0，下包络恒为 0，所以 W_L 恒为 0，`certified_substantial` 不可达；即使 pair 数无穷，W_U 最小也只能到 0.162，远高于 ε²/4 = 0.0025，`certified_small` 同样不可达。ε 取 0.05、0.15、0.20 时结论相同。按规范第 8 节，这一点在此记录，不为它追加算力。
+2. **Hoeffding 配对区间同样过宽。** 预算 2048 时半宽最小为 0.48（uniform n=4，128 对），而两个阈值之间只差 0.0075。
+3. **multidepth 在 B=256 不可行**（n=32 那一层 M_j=0），B ≥ 512 可行；B=512/1024/2048 时分别有 64/112/64 次生成未使用。
+4. **输出 token 上限可能先于生成次数上限触发。** 50,000,000 token ÷ 33,152 次计划生成 ≈ 每次平均 1,508 个输出 token。若 pilot 测得的平均长度更长，`freeze` 会拒绝冻结，除非加 `--acknowledge-budget-risk`（届时只能做 partial 描述性分析）或改用更小的 `max_new_tokens`。
+
+因此第一版真实实验的有效产出主要是：W 的点估计与近似（bootstrap）区间、噪声修正的大小、不同深度安排下估计的离散程度对比，以及 same-checkpoint 控制。
+
+## 需要的资源
+
+- 1 张 ≥ 24 GB 显存的 NVIDIA GPU（A100/H100/L40S/A6000 均可），CUDA 与 vLLM 兼容；
+- 约 20 GB 磁盘放两个模型的权重，另需约 200–500 MB 放原始输出；
+- 能访问 huggingface.co（或预先把两个模型下载到 `HF_HOME`）；
+- 生成耗时取决于输出长度：按平均 1,200 token、vLLM 约 2,000 token/s 估算约 5–6 GPU 小时，以 pilot 实测为准。
+
+## 下一条执行命令
+
+在有 GPU 和网络的机器上（项目根目录）：
+
+```bash
+bash scripts/00_setup_env.sh
+bash scripts/run_all.sh          # 或：sbatch scripts/run_all.sh
+```

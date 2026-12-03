@@ -1,0 +1,115 @@
+# Default (pre-freeze) configuration for the within-task RLVR heterogeneity audit.
+# `freeze` copies this file to configs/frozen.yaml, fills in resolved fields
+# (model SHAs, stop-token ids, chosen max_new_tokens, ...) and adds a freeze hash.
+# Do not edit frozen.yaml by hand: `collect` refuses to run if its hash does not match.
+
+experiment:
+  name: rlvr_countdown_heterogeneity
+  master_seed: 20261203
+  alpha: 0.05
+  epsilon_primary: 0.10
+  epsilon_sensitivity: [0.05, 0.15, 0.20]
+  max_physical_generations: 40000
+  max_physical_output_tokens: 50000000
+
+models:
+  base:
+    model_id: Qwen/Qwen3-4B-Base
+    revision: null            # resolved to a commit SHA at pilot time and pinned at freeze
+    tokenizer_revision: null  # defaults to the model revision
+  rlvr:
+    model_id: Thinking-Space/Qwen3-4B-Base-GRPO
+    revision: null
+    tokenizer_revision: null
+    claimed_base_model: Qwen/Qwen3-4B-Base   # lineage claim to re-check in preflight
+
+task:
+  name: countdown
+  min_numbers: 4
+  max_numbers: 6
+  min_value: 1
+  max_value: 100
+  min_target: 1
+  max_target: 1000
+  operators: ["+", "-", "*", "/"]
+  shuffle: true               # reasoning-gym default; recorded explicitly
+
+prompt:
+  # chatml_shared: one fixed ChatML-style string built by this code (not by either
+  #                tokenizer's chat template), identical for both models.
+  # plain:         the raw prompt text followed by a blank line.
+  format: chatml_shared
+  template: |-
+    Use each of the following numbers exactly once to make the target.
+    Numbers: {numbers}
+    Target: {target}
+    Allowed operations: +, -, *, /, and parentheses.
+    Do not introduce any other numbers.
+    You may explain your reasoning, but your last non-empty line must be:
+    FINAL: <expression>
+
+generation:
+  temperature: 0.7
+  top_p: 1.0
+  top_k: -1                   # -1 = top-k disabled; converted per backend
+  min_p: 0.0
+  repetition_penalty: 1.0
+  frequency_penalty: 0.0
+  presence_penalty: 0.0
+  max_new_tokens_initial: 4096
+  max_new_tokens_candidates: [2048, 4096, 8192]
+  max_new_tokens: null        # set by `freeze`
+  samples_per_request: 1
+  stop_strings: []
+  stop_token_strings: ["<|im_end|>", "<|endoftext|>"]   # resolved to ids; must match across tokenizers
+  skip_special_tokens: true
+
+engine:
+  backend: vllm               # vllm | transformers   (mock is test-only)
+  dtype: bfloat16
+  gpu_memory_utilization: 0.90
+  tensor_parallel_size: 1
+  max_num_seqs: 256
+  enable_prefix_caching: false
+  max_prompt_tokens: 512
+  chunk_size: 512             # requests per durable write
+  max_retries: 2
+
+verifier:
+  version: countdown-strict-v1
+  allow_unary_minus: false
+
+pools:
+  pilot:     {questions: 24,  depth_per_model: 8,  seed_block: 1}
+  pilot_r2:  {questions: 8,   depth_per_model: 8,  seed_block: 2}   # extra pilot round (e.g. 8192 test)
+  pilot_r3:  {questions: 24,  depth_per_model: 8,  seed_block: 3}   # re-pilot after the single allowed difficulty change
+  audit:     {questions: 256, depth_per_model: 32, seed_block: 10}
+  reference: {questions: 128, depth_per_model: 64, seed_block: 20}
+
+replay:
+  budgets: [256, 512, 1024, 2048]
+  uniform_depths: [4, 8, 16, 32]
+  uniform_primary_depth: 8
+  repeats: 200
+  bootstrap_replicates: 1000
+  small_sample_units: 20
+
+multiscale:
+  thresholds: [0.10, 0.20, 0.40]
+  depths_per_model: [32, 8, 4]
+  budget_allocation: equal_generations_per_scale
+  h_grid: [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.0]
+
+control:
+  uniform_depths: [4, 8, 16]
+  multiscale_depths_per_model: [16, 8, 4]   # control-only variant; NOT the main multiscale design
+  repeats: 200
+
+estimates:
+  # Assumptions used only by `preflight` before any pilot data exists.
+  assumed_mean_output_tokens: 1200
+  assumed_output_tokens_per_second: 2000
+  assumed_bytes_per_output_token: 4.5
+
+paths:
+  artifacts: artifacts

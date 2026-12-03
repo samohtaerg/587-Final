@@ -1,0 +1,8 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+logs/
+artifacts/generations/
+artifacts/*.parquet
+artifacts/*.tmp
