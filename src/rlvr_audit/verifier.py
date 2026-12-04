@@ -22,6 +22,10 @@ countdown-boxed-v3: strict-v3 plus, when the last line has no FINAL label, an an
   ``\boxed{...}`` in the last line or in the display block (``\[ ... \]`` / ``$$ ... $$``) that
   ends the output. This departs from the "FINAL on the last line" instruction and is offered
   as an alternative to be chosen before freezing.
+countdown-boxed-v4 (experiment 2, whose prompt asks for the answer in \boxed{}): boxed-v3 plus
+  - \frac{A}{B}, \dfrac{A}{B}, \tfrac{A}{B} read as (A)/(B);
+  - a leading ``<integer> =`` (e.g. ``\boxed{39 = (59 - 58) + 38}``) is a stated value, handled like a
+    trailing ``= <integer>``: it must equal the target, otherwise the answer is wrong_value.
 Rules common to all versions:
   3. The expression is parsed with ``ast`` (never ``eval``). Allowed nodes: decimal
      integer literals, parentheses, binary + - * /. Unary minus is rejected unless
@@ -41,8 +45,10 @@ from fractions import Fraction
 from typing import Optional
 
 VERIFIER_VERSION = "countdown-strict-v3"
-SUPPORTED_VERSIONS = ("countdown-strict-v1", "countdown-strict-v2", "countdown-strict-v3", "countdown-boxed-v3")
-_V3_FAMILY = ("countdown-strict-v3", "countdown-boxed-v3")
+SUPPORTED_VERSIONS = ("countdown-strict-v1", "countdown-strict-v2", "countdown-strict-v3", "countdown-boxed-v3",
+                      "countdown-boxed-v4")
+_V3_FAMILY = ("countdown-strict-v3", "countdown-boxed-v3", "countdown-boxed-v4")
+_BOXED_VERSIONS = ("countdown-boxed-v3", "countdown-boxed-v4")
 MAX_EXPR_CHARS = 512
 
 FAILURE_REASONS = (
@@ -61,6 +67,8 @@ _LATEX_OPS = (("\\times", "*"), ("\\cdot", "*"), ("\\div", "/"), ("\\left", ""),
 _MATH_DELIMS = (("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]"))
 _BOXED_RE = re.compile(r"^\\boxed\{(.*)\}$", re.S)
 _TRAILING_EQ_RE = re.compile(r"\s*=\s*([0-9]+)\s*$")
+_LEADING_EQ_RE = re.compile(r"^\s*([0-9]+)\s*=\s*")
+_FRAC_RE = re.compile(r"\\[dt]?frac\s*\{")
 _UNICODE_OPS = {"×": "*", "÷": "/", "−": "-"}
 _INT_LITERAL_RE = re.compile(r"^(0|[1-9][0-9]*)$")
 _BINOPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
@@ -140,7 +148,7 @@ def extract_final(text: str, version: str = VERIFIER_VERSION) -> tuple[Optional[
     m = (_FINAL_RE if version == "countdown-strict-v1" else _FINAL_RE_V2).match(line)
     if m is not None:
         return m.group(1), None
-    if version == "countdown-boxed-v3":
+    if version in _BOXED_VERSIONS:
         boxed = _last_boxed(_final_region(text))
         if boxed is not None:
             return boxed, None
@@ -178,11 +186,47 @@ def _strip_wrappers_v2(expr: str, unmatched_delims: bool = False) -> tuple[str, 
             return expr, claims
 
 
+def _closing_brace(text: str, start: int) -> Optional[int]:
+    """Index of the '}' that closes a group whose content starts at `start`."""
+    depth = 0
+    for k in range(start, len(text)):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            if depth == 0:
+                return k
+            depth -= 1
+    return None
+
+
+def _frac_to_division(expr: str) -> str:
+    """\\frac{A}{B} (also \\dfrac, \\tfrac, nested) -> (A)/(B). Malformed input is left as it is."""
+    for _ in range(64):
+        m = _FRAC_RE.search(expr)
+        if m is None:
+            return expr
+        a_end = _closing_brace(expr, m.end())
+        if a_end is None:
+            return expr
+        k = a_end + 1
+        while k < len(expr) and expr[k].isspace():
+            k += 1
+        if k >= len(expr) or expr[k] != "{":
+            return expr
+        b_end = _closing_brace(expr, k + 1)
+        if b_end is None:
+            return expr
+        expr = f"{expr[:m.start()]}({expr[m.end():a_end]})/({expr[k + 1:b_end]}){expr[b_end + 1:]}"
+    return expr
+
+
 def _normalize(expr: str, version: str) -> tuple[str, list[int]]:
     _check_version(version)
     for src, dst in _UNICODE_OPS.items():
         expr = expr.replace(src, dst)
     claims: list[int] = []
+    if version == "countdown-boxed-v4":
+        expr = _frac_to_division(expr)
     if version == "countdown-strict-v2":
         expr, claims = _strip_wrappers_v2(expr)
     elif version in _V3_FAMILY:
@@ -191,6 +235,12 @@ def _normalize(expr: str, version: str) -> tuple[str, list[int]]:
         if trimmed != expr:
             expr, more = _strip_wrappers_v2(trimmed, unmatched_delims=True)
             claims += more
+        if version == "countdown-boxed-v4":
+            m = _LEADING_EQ_RE.match(expr)
+            if m:
+                claims.append(int(m.group(1)))
+                expr, more = _strip_wrappers_v2(expr[m.end():], unmatched_delims=True)
+                claims += more
     return expr.strip(), claims
 
 

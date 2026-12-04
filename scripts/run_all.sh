@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Master script for the formal run. Run it on a LOGIN NODE from the project root (do not sbatch it):
 #
-#     bash scripts/run_all.sh            # H200 (default)
-#     bash scripts/run_all.sh l40s       # L40S
+#     bash scripts/run_all.sh                       # experiment 1, H200 (default)
+#     bash scripts/run_all.sh l40s                  # experiment 1, L40S
+#     EXP=deepscaler bash scripts/run_all.sh h200   # experiment 2
 #
 # It checks the environment and the frozen config here, then submits the collection chain:
 # 29-minute GPU jobs that each resume where the previous one stopped, followed automatically by
@@ -24,19 +25,19 @@ command -v sbatch >/dev/null 2>&1 || { echo "ERROR: sbatch not found; run this o
 
 if [ ! -f "$FROZEN_CONFIG" ]; then
   cat <<MSG
-No frozen config yet. Steps before the formal run:
-  1. pilot:   sbatch scripts/02_pilot.sh            (PILOT_ROUND=2/3 for extra rounds)
-  2. review:  artifacts/pilot/<pool>_review.md  and  python -m rlvr_audit compare-verifiers ...
-  3. freeze:  MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh
-  4. then:    bash scripts/run_all.sh $GPU
+No frozen config yet ($FROZEN_CONFIG, EXP=$EXP). Steps before the formal run:
+  1. pilot:   EXP=$EXP sbatch --constraint=$GPU scripts/02_pilot.sh      (PILOT_ROUND=2/3 for extra rounds)
+  2. review:  $ARTIFACTS/pilot/<pool>_review.md  and  EXP=$EXP bash scripts/11_compare_verifiers.sh
+  3. freeze:  EXP=$EXP MAX_NEW_TOKENS=<cap> bash scripts/03_freeze.sh
+  4. then:    EXP=$EXP bash scripts/run_all.sh $GPU
 MSG
   exit 0
 fi
 
 # All formal generations must come from one GPU type.
-GPU_FILE="artifacts/collection_gpu_type.txt"
+GPU_FILE="$ARTIFACTS/collection_gpu_type.txt"
 if [ -f "$GPU_FILE" ] && [ "$(cat "$GPU_FILE")" != "$GPU" ] && [ "${FORCE_GPU_CHANGE:-0}" != "1" ]; then
-  echo "ERROR: earlier collection jobs used '$(cat "$GPU_FILE")'. Use the same type: bash scripts/run_all.sh $(cat "$GPU_FILE")" >&2
+  echo "ERROR: earlier collection jobs used '$(cat "$GPU_FILE")'. Use the same type: EXP=$EXP bash scripts/run_all.sh $(cat "$GPU_FILE")" >&2
   echo "       (FORCE_GPU_CHANGE=1 overrides; the change will be visible in the manifest)" >&2
   exit 2
 fi
@@ -50,7 +51,7 @@ cfg = load_config(os.environ["FROZEN_CONFIG"])
 h = verify_frozen(cfg)
 man = read_json(Paths(cfg).manifest)
 if not man or man.get("freeze_hash") != h:
-    sys.exit("ERROR: artifacts/manifest.json does not belong to the frozen config")
+    sys.exit(f"ERROR: {Paths(cfg).manifest} does not belong to the frozen config")
 import torch
 try:
     import vllm
@@ -71,9 +72,9 @@ echo "$GPU" > "$GPU_FILE"
 export RLVR_GPU="$GPU" RLVR_CHAIN_LINK=1
 JOB=$(sbatch --parsable --constraint="$GPU" scripts/04_collect.sh)
 cat <<MSG
-== submitted collection chain, first link: job $JOB (GPU type $GPU, account $SBATCH_ACCOUNT)
+== [EXP=$EXP] submitted collection chain, first link: job $JOB (GPU type $GPU, account $SBATCH_ACCOUNT)
    Each link runs at most 29 minutes and submits the next one; the last link submits the analysis job.
    Watch:   squeue -u ${USER:-$(id -un)}
             tail -f logs/rlvr_collect_*.out     (newest: ls -t logs/rlvr_collect_*.out | head -1)
-   Progress of the generations:  wc -l artifacts/generations/*/*.jsonl
+   Progress of the generations:  wc -l $ARTIFACTS/generations/*/*.jsonl
 MSG

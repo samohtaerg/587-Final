@@ -175,3 +175,37 @@ def test_v3_family_on_pilot_round3_outputs(numbers, target, text, exp_v3, exp_bo
     assert verify(text, numbers, target, False, version=V3).correct == exp_v3
     assert verify(text, numbers, target, False, version=VB).correct == exp_boxed
     assert verify(text, numbers, target, True, version=VB).correct == 0      # truncated always fails
+
+
+# ----------------------------------------------------------------------------- countdown-boxed-v4
+V4 = "countdown-boxed-v4"
+
+
+def _v4(text, numbers, target, truncated=False):
+    return verify(text, numbers, target, truncated, version=V4)
+
+
+def test_v4_reads_an_r1_style_ending():
+    text = ("<think>\nLet me try 59 - 58 = 1, then 1 + 38 = 39.\n</think>\n\n"
+            "**Final Answer**\n\\[\n\\boxed{(59 - 58) + 38}\n\\]")
+    assert _v4(text, [38, 59, 58], 39).correct == 1
+    assert _v4("The answer is \\boxed{(59 - 58) + 38}.", [38, 59, 58], 39).correct == 1
+
+
+def test_v4_frac_and_leading_target():
+    assert _v4("\\boxed{\\frac{93}{3} + 32 + 1}", [93, 32, 1, 3], 64).correct == 1
+    assert _v4("\\boxed{\\dfrac{\\frac{8}{2}}{2}}", [8, 2, 2], 2).correct == 1
+    assert _v4("\\boxed{39 = (59 - 58) + 38}", [38, 59, 58], 39).correct == 1
+    r = _v4("\\boxed{40 = (59 - 58) + 38}", [38, 59, 58], 39)
+    assert r.correct == 0 and r.failure_reason == "wrong_value"
+    # boxed-v3 keeps rejecting both forms
+    assert verify("\\boxed{\\frac{93}{3} + 32 + 1}", [93, 32, 1, 3], 64, False, version="countdown-boxed-v3").correct == 0
+
+
+def test_v4_keeps_the_strict_rules():
+    assert _v4("\\boxed{(59 - 58) + 38}\nThis uses each number once.", [38, 59, 58], 39).failure_reason == "missing_final"
+    assert _v4("\\boxed{(59 - 58) + 38}", [38, 59, 58], 39, truncated=True).failure_reason == "truncated"
+    assert _v4("\\boxed{59 - 58 + 38 + 1}", [38, 59, 58], 39).failure_reason == "number_mismatch"
+    assert _v4("\\boxed{-(58 - 59) + 38}", [38, 59, 58], 39).failure_reason == "illegal_ast"
+    assert _v4("\\boxed{\\frac{93}{3 + 32 + 1}", [93, 32, 1, 3], 64).correct == 0     # unclosed
+    assert _v4("FINAL: (59 - 58) + 38", [38, 59, 58], 39).correct == 1

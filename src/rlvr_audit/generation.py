@@ -15,7 +15,7 @@ from typing import Callable
 
 from .cache import BudgetExhausted, CostLedger, GenerationStore, cache_key
 from .common import ConfigError, decode_config, decode_config_hash, experiment_id, stable_int, utc_now
-from .prompting import input_hash, serialize_input
+from .prompting import bos_problem, input_hash, serialize_input
 
 
 @dataclass
@@ -77,6 +77,8 @@ class Backend:
         self.decode = decode_config(cfg)
         self.stop_token_ids: list[int] = []
         self.eos_token_id: int | None = None
+        self.bos_token_id: int | None = None
+        self.adds_bos_token: bool | None = None
 
     def load(self, model_spec: dict) -> None:
         raise NotImplementedError
@@ -105,6 +107,19 @@ class Backend:
         if self.eos_token_id is not None and int(self.eos_token_id) not in ids:
             raise ConfigError(f"tokenizer EOS id {self.eos_token_id} is not among the shared stop ids {ids}; "
                               "the two models would stop under different rules")
+
+    def _check_bos(self, tokenizer, adds_special_tokens: bool) -> None:
+        """Record whether a BOS id starts the encoded input, and refuse a prompt format that would end
+        up without BOS or with two (e.g. deepseek_r1_shared needs the tokenizer to add it)."""
+        self.bos_token_id = getattr(tokenizer, "bos_token_id", None)
+        if adds_special_tokens:
+            ids = list(tokenizer.encode("probe"))
+            self.adds_bos_token = bool(ids) and self.bos_token_id is not None and ids[0] == self.bos_token_id
+        else:
+            self.adds_bos_token = False
+        problem = bos_problem(self.cfg["prompt"]["format"], self.adds_bos_token)
+        if problem:
+            raise ConfigError(problem)
 
 
 def _gpu_info() -> dict:
@@ -146,6 +161,7 @@ class VLLMBackend(Backend):
         self.vllm_version = vllm.__version__
         tok = self.llm.get_tokenizer()
         self._resolve_stop_ids(tok)
+        self._check_bos(tok, adds_special_tokens=True)   # vLLM encodes text prompts with special tokens
         self.topk_disabled = SamplingParams().top_k  # this version's "disabled" sentinel (-1 or 0)
         self.model_spec = model_spec
 
@@ -183,6 +199,7 @@ class VLLMBackend(Backend):
         return {"backend": "vllm", "engine_version": self.vllm_version, "dtype": self.cfg["engine"]["dtype"],
                 "engine_kwargs": self.engine_kwargs, "dropped_engine_kwargs": self.dropped_engine_kwargs,
                 "stop_token_ids": self.stop_token_ids, "eos_token_id": self.eos_token_id,
+                "bos_token_id": self.bos_token_id, "adds_bos_token": self.adds_bos_token,
                 "latency_scope": "batch_amortized", "python": platform.python_version(), **_gpu_info()}
 
     def unload(self) -> None:
@@ -213,6 +230,7 @@ class TransformersBackend(Backend):
                                                           device_map="auto")
         self.model.generation_config = GenerationConfig()  # discard model-specific sampling defaults
         self._resolve_stop_ids(self.tok)
+        self._check_bos(self.tok, adds_special_tokens=False)  # generate() encodes without special tokens
         self.tf_version = transformers.__version__
 
     def _gen_config(self):
@@ -257,6 +275,7 @@ class TransformersBackend(Backend):
     def fingerprint(self) -> dict:
         return {"backend": "transformers", "engine_version": self.tf_version, "dtype": self.cfg["engine"]["dtype"],
                 "stop_token_ids": self.stop_token_ids, "eos_token_id": self.eos_token_id,
+                "bos_token_id": self.bos_token_id, "adds_bos_token": self.adds_bos_token,
                 "latency_scope": "per_request", "python": platform.python_version(), **_gpu_info()}
 
 

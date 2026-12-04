@@ -18,4 +18,4 @@ source "$ROOT/scripts/env.sh"
 set -e
 echo "== $(date '+%F %T') failure modes"; $RUN failure-modes --config "$FROZEN_CONFIG"
 echo "== $(date '+%F %T') report";        $RUN report --config "$FROZEN_CONFIG"
-echo "== done: artifacts/failure_modes.md, artifacts/failure_examples.md, artifacts/report.md (section 4c)"
+echo "== done [EXP=$EXP]: $ARTIFACTS/failure_modes.md, $ARTIFACTS/failure_examples.md, $ARTIFACTS/report.md (section 4c)"

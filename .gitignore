@@ -7,3 +7,6 @@ logs/*
 artifacts/generations/
 artifacts/*.parquet
 artifacts/*.tmp
+artifacts_deepscaler/generations/
+artifacts_deepscaler/*.parquet
+artifacts_deepscaler/*.tmp

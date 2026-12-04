@@ -19,7 +19,7 @@ source "$ROOT/scripts/env.sh"
 if [ -z "${PARTIAL:-}" ]; then
   PARTIAL=$(python - <<'PYEOF'
 import json, os
-p = "artifacts/physical_costs.json"
+p = os.path.join(os.environ.get("ARTIFACTS", "artifacts"), "physical_costs.json")
 stops = json.load(open(p)).get("stops", []) if os.path.exists(p) else []
 print(1 if any(s.get("run", "").startswith("formal/") for s in stops) else 0)
 PYEOF
@@ -38,4 +38,4 @@ else
 fi
 echo "== $(date '+%F %T') failure modes";      $RUN failure-modes --config "$FROZEN_CONFIG" || echo "failure modes skipped"
 echo "== $(date '+%F %T') report";             $RUN report --config "$FROZEN_CONFIG"
-echo "== done: artifacts/report.md and artifacts/figures/"
+echo "== done [EXP=$EXP]: $ARTIFACTS/report.md and $ARTIFACTS/figures/"

@@ -42,11 +42,36 @@ squeue -u $USER                                    # 看作业；最新日志：
 - 卡死守卫：每段在第 28 分钟一定结束（`timeout`）。每段每分钟记一次 GPU 利用率和显存到 `logs/gpu_util_<作业号>.csv`，结束时在日志里打印平均利用率和峰值显存。
 - vLLM、Triton、TorchInductor、XDG 缓存都放在 `$SCRATCH` 下（`scripts/env.sh`），避免 home 的文件数配额被撑爆。
 
-单独重跑某个分析阶段：`sbatch scripts/06_score.sh`、`07_analyze_reference.sh`、`08_replay.sh`、`09_report.sh`（都只用 CPU）。
+单独重跑某个分析阶段：`sbatch scripts/06_score.sh`、`07_analyze_reference.sh`、`08_replay.sh`、`09_report.sh`（都只用 CPU；实验 2 在前面加 `EXP=deepscaler`）。
 
 正式数据跑完之后补做失败原因分析：`sbatch scripts/10_failure_modes.sh`（只用 CPU，约几分钟）。结果在 `artifacts/failure_modes.md`、`artifacts/failure_examples.md`，并写进报告第 4c 节。新的完整流程（`05_analysis.sh`）已经包含这一步。
 
 冻结这一步刻意保留为人工步骤：规范要求先抽查输出、确认 verifier 和截断规则，再冻结。
+
+### 实验 2：DeepScaleR 模型对
+
+实验 1 的 base（Qwen3-4B-Base）几乎全错，“提升”约等于 RLVR 自己的正确率。实验 2 换一对 base 本身能做对一部分题的模型，其余设计不变：
+
+- base：`deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`；RLVR：`agentica-org/DeepScaleR-1.5B-Preview`（在上面这个 base 上做 GRPO，模型卡写明 base_model，preflight 会核对）。
+- 与实验 1 完全相同：task、master seed 和各题池的 seed block，所以正式 audit / reference 题目一模一样，两对模型可以逐题配对比较；题池大小、深度、回放与对照设计、估计方法。
+- 预先改动的四处（理由写在 `configs/deepscaler_countdown.yaml` 开头）：
+  - 输入用 DeepSeek-R1 的对话格式（`deepseek_r1_shared`，以 `<think>\n` 结尾），答案写在 `\boxed{}` 里，这是两个模型训练时用的格式。实验 1 有约 30% 解出来的答案因为最后一行格式不对被判错。
+  - 解码用 temperature 0.6、top_p 0.95，即 DeepSeek 对 R1 系列的建议设置，也是 DeepScaleR 评测时用的设置。
+  - 推理链很长：pilot 用 16384 个新 token，冻结时根据 pilot 测得的长度选上限。
+  - verifier 用 `countdown-boxed-v4`：读最后的 `\boxed{}`，`\frac{A}{B}` 当作除法，允许开头写“目标 =”。
+- 所有文件分开：冻结配置是 `configs/frozen_deepscaler.yaml`，数据和报告在 `artifacts_deepscaler/`，实验 1 的文件不会被碰到。
+- 每个脚本前面加 `EXP=deepscaler`，sbatch 会把它带进作业和后续的采集链：
+
+```bash
+EXP=deepscaler sbatch scripts/01_preflight.sh                     # CPU：核对模型、lineage、两个 tokenizer（停止符、BOS、同一输入的 token）
+EXP=deepscaler sbatch --constraint=h200 scripts/02_pilot.sh       # GPU 不到 29 分钟：24 题 × 8 次 × 2 个模型
+EXP=deepscaler bash scripts/11_compare_verifiers.sh               # 登录节点，几秒：各 verifier 版本在 pilot 上的结果
+# 阅读 artifacts_deepscaler/pilot/pilot_review.md 和 pilot_summary.json（截断率、长度分位数）
+EXP=deepscaler MAX_NEW_TOKENS=16384 bash scripts/03_freeze.sh     # 上限按 pilot 选：4096 / 8192 / 16384
+EXP=deepscaler bash scripts/run_all.sh h200                       # 采集链 → 自动分析、报告
+```
+
+输出更长，每节采集链在第 20 分钟就不再开新的一批（实验 1 是第 22 分钟）。
 
 各阶段对应的 CLI：
 

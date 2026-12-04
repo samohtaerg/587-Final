@@ -122,3 +122,35 @@ def test_budget_cap_stops_collection_and_keeps_progress(smoke, monkeypatch):
     assert costs["totals"]["physical_calls"] <= 32 + 1000 and costs["stops"]
     assert main(["score", "--config", frozen]) == 0
     assert main(["replay", "--config", frozen, "--repeats", "1"]) == 2  # incomplete pool: full analysis refused
+
+
+def test_experiment_2_pipeline_with_mock_backend(tmp_path, monkeypatch):
+    """The DeepScaleR config runs end to end (mock backend) and keeps its own frozen file and artifacts."""
+    monkeypatch.setenv("RLVR_AUDIT_ALLOW_MOCK", "1")
+    cfg = yaml.safe_load((ROOT / "configs" / "deepscaler_countdown.yaml").read_text())
+    cfg["engine"]["backend"] = "mock"
+    cfg["engine"]["chunk_size"] = 64
+    cfg["paths"]["artifacts"] = str(tmp_path / "artifacts_deepscaler")
+    cfg["pools"]["pilot"] = {"questions": 4, "depth_per_model": 4, "seed_block": 1}
+    cfg["pools"]["audit"] = {"questions": 24, "depth_per_model": 32, "seed_block": 10}
+    cfg["pools"]["reference"] = {"questions": 10, "depth_per_model": 64, "seed_block": 20}
+    cfg["replay"]["budgets"] = [256, 512]
+    cfg["replay"]["bootstrap_replicates"] = 30
+    cdir = tmp_path / "configs"
+    cdir.mkdir()
+    default = cdir / "deepscaler_countdown.yaml"
+    default.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    frozen = cdir / "frozen_deepscaler.yaml"
+    art = tmp_path / "artifacts_deepscaler"
+    assert main(["pilot", "--config", str(default)]) == 0
+    assert main(["freeze", "--config", str(default), "--max-new-tokens", "16384", "--reviewed"]) == 0
+    assert frozen.exists() and not (cdir / "frozen.yaml").exists()
+    fz = yaml.safe_load(frozen.read_text(encoding="utf-8"))
+    assert fz["generation"]["max_new_tokens"] == 16384 and fz["verifier"]["version"] == "countdown-boxed-v4"
+    for pool in ("audit", "reference"):
+        assert main(["collect", "--config", str(frozen), "--pool", pool]) == 0
+    for step in (["score"], ["analyze-reference"], ["replay", "--repeats", "2"], ["failure-modes"], ["report"]):
+        assert main([step[0], "--config", str(frozen), *step[1:]]) == 0
+    report = (art / "report.md").read_text()
+    assert "agentica-org/DeepScaleR-1.5B-Preview" in report and "deepseek_r1_shared" in report
+    assert "MOCK BACKEND" in report

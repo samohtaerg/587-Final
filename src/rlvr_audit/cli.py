@@ -98,7 +98,10 @@ def _gpu_summary() -> dict:
 
 
 # ============================================================================ preflight
-def _hub_model_check(model_id: str) -> dict:
+DEFAULT_README_KEYWORDS = ("Qwen3-4B-Base", "GRPO", "DAPO-Math-17k", "DAPO")
+
+
+def _hub_model_check(model_id: str, readme_keywords=DEFAULT_README_KEYWORDS) -> dict:
     out = {"model_id": model_id, "reachable": False}
     try:
         from huggingface_hub import HfApi, hf_hub_download
@@ -119,8 +122,7 @@ def _hub_model_check(model_id: str) -> dict:
             out["generation_config_error"] = repr(exc)
         try:
             readme = Path(hf_hub_download(model_id, "README.md", revision=info.sha)).read_text(errors="replace")
-            out["readme_mentions"] = {k: (k.lower() in readme.lower()) for k in
-                                      ("Qwen3-4B-Base", "GRPO", "DAPO-Math-17k", "DAPO")}
+            out["readme_mentions"] = {k: (k.lower() in readme.lower()) for k in readme_keywords}
         except Exception as exc:  # noqa: BLE001
             out["readme_error"] = repr(exc)
     except Exception as exc:  # noqa: BLE001
@@ -174,7 +176,8 @@ def cmd_preflight(args) -> int:
         rep["blockers"].append(f"pilot question generation failed: {exc!r}")
 
     # models (no weights are downloaded here)
-    models = {role: _hub_model_check(cfg["models"][role]["model_id"]) for role in ("base", "rlvr")}
+    kw = cfg["models"]["rlvr"].get("readme_keywords") or DEFAULT_README_KEYWORDS
+    models = {role: _hub_model_check(cfg["models"][role]["model_id"], kw) for role in ("base", "rlvr")}
     rep["models"] = models
     for role, m in models.items():
         if not m["reachable"]:
@@ -201,6 +204,12 @@ def cmd_preflight(args) -> int:
                                         for r in models}
         rep["note_stop_rules"] = (f"shared stop token strings {sorted(stops)} are resolved per tokenizer at load "
                                   "time and must map to identical ids; HF generation_config defaults are ignored.")
+        probe = _tokenizer_probe(cfg, models)
+        rep["tokenizer_probe"] = probe
+        if "error" in probe:
+            rep["warnings"].append(f"tokenizer probe failed ({probe['error'][:160]}); the same checks run at model load")
+        else:
+            rep["blockers"] += probe["problems"]
 
     # budgets (deterministic)
     pools = cfg["pools"]
@@ -285,6 +294,20 @@ def _preflight_md(rep: dict, cfg: dict) -> str:
           f"{g['countdown_source_sha256'][:16]}..., seed scheme `{g['seed_scheme']}`",
           f"- seed intervals: {rep['question_seed_intervals']['intervals']} (disjoint: "
           f"{rep['question_seed_intervals']['ok']})", f"- pilot question check: {rep.get('pilot_question_check')}", ""]
+    tp = rep.get("tokenizer_probe")
+    if tp:
+        L += ["## Tokenizer probe (both tokenizers, first pilot input)"]
+        if "error" in tp:
+            L.append(f"- probe failed: {tp['error'][:200]}")
+        else:
+            for role in ("base", "rlvr"):
+                t = tp[role]
+                L.append(f"- {role}: adds BOS={t['adds_bos_token']} (bos id {t['bos_token_id']}), eos id "
+                         f"{t['eos_token_id']}, stop ids {t['stop_token_ids']}, input tokens {t['n_input_tokens']}, "
+                         f"first ids {t['first_input_ids']}")
+            same = tp["base"]["input_ids_sha256"] == tp["rlvr"]["input_ids_sha256"]
+            L.append(f"- identical input token ids: {same}; problems: {tp['problems'] or 'none'}")
+        L.append("")
     L += ["## Models"]
     for role, m in rep["models"].items():
         L.append(f"- {role}: {m['model_id']} reachable={m['reachable']} sha={m.get('sha')} "
@@ -411,6 +434,47 @@ def _review_md(df: pd.DataFrame, gens: dict, qmap: dict, n_min: int = 10) -> str
     return "\n".join(lines)
 
 
+def _tokenizer_probe(cfg: dict, models: dict) -> dict:
+    """Load both tokenizers (no weights) and check, before any GPU job: the shared stop strings map to
+    the same single-token ids, EOS is among them, BOS handling fits the prompt format, and the first
+    pilot input encodes to identical token ids under both tokenizers."""
+    from .prompting import bos_problem
+    try:
+        from transformers import AutoTokenizer
+        q = Q.generate_pool(cfg, "pilot", 1)[0]
+        text = serialize_input(q["prompt_text"], cfg["prompt"]["format"])
+        out, problems = {}, []
+        for role in ("base", "rlvr"):
+            m = models[role]
+            tok = AutoTokenizer.from_pretrained(m["model_id"], revision=m.get("sha"))
+            ids = list(tok.encode(text))
+            bos = tok.bos_token_id
+            stop = {}
+            for st in cfg["generation"]["stop_token_strings"]:
+                tid = tok.convert_tokens_to_ids(st)
+                stop[st] = None if tid is None or (tok.unk_token_id is not None and tid == tok.unk_token_id) else int(tid)
+            adds_bos = bool(ids) and bos is not None and ids[0] == bos
+            out[role] = {"bos_token_id": bos, "eos_token_id": tok.eos_token_id, "adds_bos_token": adds_bos,
+                         "stop_token_ids": stop, "n_input_tokens": len(ids), "input_ids_sha256": sha256_obj(ids),
+                         "first_input_ids": ids[:8]}
+            if any(v is None for v in stop.values()):
+                problems.append(f"{role}: stop strings that are not single tokens: "
+                                f"{[k for k, v in stop.items() if v is None]}")
+            if tok.eos_token_id is not None and tok.eos_token_id not in stop.values():
+                problems.append(f"{role}: EOS id {tok.eos_token_id} is not among the stop ids {stop}")
+            p = bos_problem(cfg["prompt"]["format"], adds_bos)
+            if p:
+                problems.append(f"{role}: {p}")
+        if out["base"]["stop_token_ids"] != out["rlvr"]["stop_token_ids"]:
+            problems.append("the stop strings map to different ids in the two tokenizers")
+        if out["base"]["input_ids_sha256"] != out["rlvr"]["input_ids_sha256"]:
+            problems.append("the same input string encodes to different token ids in the two tokenizers")
+        out["problems"] = problems
+        return out
+    except Exception as exc:  # noqa: BLE001
+        return {"error": repr(exc)}
+
+
 def cmd_pilot(args) -> int:
     cfg = load_config(args.config)
     paths = Paths(cfg).ensure()
@@ -427,7 +491,7 @@ def cmd_pilot(args) -> int:
     task_hashes = {r["task_config_hash"] for r in log["rounds"]} | {tch}
     if len(task_hashes) > 2:
         raise ConfigError("only one task-difficulty adjustment is allowed (two task configurations piloted already)")
-    if _frozen_path(args.config).exists() and not args.allow_after_freeze:
+    if _frozen_path(args.config, cfg).exists() and not args.allow_after_freeze:
         raise ConfigError("a frozen config already exists; pilots happen before the freeze")
     rows = Q.generate_pool(cfg, pool, n_q)
     qfile = paths.questions_pool(pool)
@@ -493,8 +557,10 @@ def _input_token_check(scores_sub: pd.DataFrame) -> dict:
 
 
 # ============================================================================ freeze
-def _frozen_path(config_path: Path) -> Path:
-    return Path(config_path).resolve().parent / "frozen.yaml"
+def _frozen_path(config_path: Path, cfg: dict | None = None) -> Path:
+    """configs/frozen.yaml for experiment 1; another experiment names its own (paths.frozen_name)."""
+    name = ((cfg or {}).get("paths") or {}).get("frozen_name") or "frozen.yaml"
+    return Path(config_path).resolve().parent / name
 
 
 def verify_frozen(cfg: dict) -> str:
@@ -509,7 +575,7 @@ def verify_frozen(cfg: dict) -> str:
 def cmd_freeze(args) -> int:
     cfg = load_config(args.config)
     paths = Paths(cfg).ensure()
-    out_path = Path(args.output) if args.output else _frozen_path(args.config)
+    out_path = Path(args.output) if args.output else _frozen_path(args.config, cfg)
     formal_exist = any(paths.generations_file(p, r).exists() for p in ("audit", "reference") for r in ("base", "rlvr"))
     if out_path.exists() and not args.force:
         raise ConfigError(f"{out_path} already exists; formal configs are never silently overwritten")
@@ -536,6 +602,9 @@ def cmd_freeze(args) -> int:
     stop_ids = {r: (engines.get(r) or {}).get("stop_token_ids") for r in ("base", "rlvr")}
     if stop_ids["base"] != stop_ids["rlvr"]:
         raise ConfigError(f"stop token ids differ between models: {stop_ids}")
+    bos_seen = {r: (engines.get(r) or {}).get("adds_bos_token") for r in ("base", "rlvr")}
+    if None not in bos_seen.values() and bos_seen["base"] != bos_seen["rlvr"]:
+        raise ConfigError(f"the tokenizers differ in adding BOS: {bos_seen}")
     # budget projection from measured pilot lengths
     pilot_mean = {r: summaries[matching[-1]]["summary"][r]["output_tokens"]["mean"] for r in ("base", "rlvr")}
     ledger = _ledger(cfg, paths)
@@ -833,7 +902,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--questions", type=int, default=None)
     sp.add_argument("--depth", type=int, default=None)
     sp.add_argument("--allow-after-freeze", action="store_true", help=argparse.SUPPRESS)
-    sp = add("freeze", cmd_freeze, "write configs/frozen.yaml, manifest and the formal question pools")
+    sp = add("freeze", cmd_freeze, "write the frozen config (configs/frozen.yaml or paths.frozen_name), "
+                                   "manifest and the formal question pools")
     sp.add_argument("--max-new-tokens", type=int, required=True)
     sp.add_argument("--reviewed", action="store_true", help="confirm the pilot outputs were read by a person")
     sp.add_argument("--acknowledge-budget-risk", action="store_true")

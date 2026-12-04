@@ -34,7 +34,7 @@ LINK="${RLVR_CHAIN_LINK:-1}"
 MAXLINKS="${RLVR_CHAIN_MAX:-40}"
 : "${RLVR_GPU:?RLVR_GPU is not set; start the chain with: bash scripts/run_all.sh <gpu type>}"
 GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 || true)"
-echo "== $(date '+%F %T') collection link $LINK/$MAXLINKS on ${GPU_NAME:-unknown GPU} (requested: $RLVR_GPU)," \
+echo "== $(date '+%F %T') [EXP=$EXP] collection link $LINK/$MAXLINKS on ${GPU_NAME:-unknown GPU} (requested: $RLVR_GPU)," \
      "host $(hostname), job ${SLURM_JOB_ID:-none}, restart ${SLURM_RESTART_COUNT:-0}"
 
 # Sample GPU utilization and memory once a minute (Torch cancels GPU jobs with low utilization;
@@ -47,7 +47,7 @@ trap 'kill "$SAMPLER" 2>/dev/null || true' EXIT
 
 count_records() {  # never fails, also before the first formal file exists
   local n=0 f
-  for f in artifacts/generations/audit/*.jsonl artifacts/generations/reference/*.jsonl; do
+  for f in "$ARTIFACTS"/generations/audit/*.jsonl "$ARTIFACTS"/generations/reference/*.jsonl; do
     [ -f "$f" ] && n=$(( n + $(wc -l < "$f") ))
   done
   echo "$n"

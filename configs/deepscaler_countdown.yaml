@@ -1,0 +1,133 @@
+# Experiment 2: the same audit on a model pair whose base model can already solve part of the task.
+#   base: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+#   rlvr: agentica-org/DeepScaleR-1.5B-Preview  (GRPO from the base above; 8k -> 16k -> 24k context)
+# Run it with EXP=deepscaler in front of every script (README, "Experiment 2").
+# `freeze` writes configs/frozen_deepscaler.yaml (paths.frozen_name) and all data go to
+# artifacts_deepscaler/, so experiment 1 (configs/frozen.yaml, artifacts/) is never touched.
+#
+# What is the same as experiment 1: task block, master seed and seed blocks, so the formal
+# audit/reference questions are IDENTICAL (paired comparison across the two model pairs is possible);
+# pool sizes and depths; replay, multiscale and control designs; estimators.
+# What differs, and why (all fixed before any data of this experiment exist):
+#   prompt     DeepSeek-R1 turn ending in "<think>\n" and the answer in \boxed{}, the format both models
+#              were trained to use (experiment 1 lost ~30% of solved answers to the FINAL-line format).
+#   decoding   temperature 0.6, top_p 0.95: DeepSeek's recommendation for the R1 family and DeepScaleR's
+#              evaluation setting.
+#   length     long reasoning traces: pilot at 16384 new tokens, choose the cap at the freeze.
+#   verifier   countdown-boxed-v4 (boxed answer; \frac and a leading "<target> =" read as such).
+#   budget     larger token cap; the freeze projects the cost from the pilot's measured lengths.
+
+experiment:
+  name: rlvr_countdown_heterogeneity_deepscaler
+  master_seed: 20261203          # same as experiment 1 -> same questions
+  alpha: 0.05
+  epsilon_primary: 0.10
+  epsilon_sensitivity: [0.05, 0.15, 0.20]
+  max_physical_generations: 40000
+  max_physical_output_tokens: 300000000
+
+models:
+  base:
+    model_id: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+    revision: null            # resolved to a commit SHA at pilot time and pinned at freeze
+    tokenizer_revision: null
+  rlvr:
+    model_id: agentica-org/DeepScaleR-1.5B-Preview
+    revision: null
+    tokenizer_revision: null
+    claimed_base_model: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B   # lineage claim checked in preflight
+    readme_keywords: ["DeepSeek-R1-Distill-Qwen-1.5B", "GRPO", "DeepScaleR", "AIME"]
+
+task:
+  name: countdown
+  min_numbers: 3
+  max_numbers: 4
+  min_value: 1
+  max_value: 100
+  min_target: 1
+  max_target: 100
+  operators: ["+", "-", "*", "/"]
+  shuffle: true
+
+prompt:
+  # deepseek_r1_shared: "<｜User｜>{prompt}<｜Assistant｜><think>\n" built by this code, identical for both
+  # models; the tokenizer adds BOS (checked in preflight and at model load; if a tokenizer does not,
+  # use deepseek_r1_shared_bos). Braces for \boxed are doubled because the template is str.format-ed.
+  format: deepseek_r1_shared
+  template: |-
+    Use each of the following numbers exactly once to make the target.
+    Numbers: {numbers}
+    Target: {target}
+    Allowed operations: +, -, *, /, and parentheses.
+    Do not introduce any other numbers.
+    Please reason step by step, and put your final answer (the expression only) within \boxed{{}}.
+
+generation:
+  temperature: 0.6
+  top_p: 0.95
+  top_k: -1
+  min_p: 0.0
+  repetition_penalty: 1.0
+  frequency_penalty: 0.0
+  presence_penalty: 0.0
+  max_new_tokens_initial: 16384
+  max_new_tokens_candidates: [4096, 8192, 16384]
+  max_new_tokens: null        # set by `freeze`
+  samples_per_request: 1
+  stop_strings: []
+  # <｜end▁of▁sentence｜> (EOS) and <｜User｜> (start of a new turn); resolved to ids per tokenizer
+  stop_token_strings: ["<｜end▁of▁sentence｜>", "<｜User｜>"]
+  skip_special_tokens: true
+
+engine:
+  backend: vllm
+  dtype: bfloat16
+  gpu_memory_utilization: 0.90
+  tensor_parallel_size: 1
+  max_num_seqs: 256
+  enable_prefix_caching: false
+  max_prompt_tokens: 512
+  chunk_size: 256
+  max_retries: 2
+
+verifier:
+  # countdown-boxed-v4 (default here): answer in \boxed{} at the end (or a FINAL line), \frac read as
+  #   division, a leading "<target> =" allowed. countdown-boxed-v3: the same without those two.
+  # Compare on pilot data:  EXP=deepscaler bash scripts/11_compare_verifiers.sh
+  version: countdown-boxed-v4
+  allow_unary_minus: false
+
+pools:
+  pilot:     {questions: 24,  depth_per_model: 8,  seed_block: 1}
+  pilot_r2:  {questions: 8,   depth_per_model: 8,  seed_block: 2}
+  pilot_r3:  {questions: 24,  depth_per_model: 8,  seed_block: 3}
+  audit:     {questions: 256, depth_per_model: 32, seed_block: 10}
+  reference: {questions: 128, depth_per_model: 64, seed_block: 20}
+
+replay:
+  budgets: [256, 512, 1024, 2048]
+  uniform_depths: [4, 8, 16, 32]
+  uniform_primary_depth: 8
+  repeats: 200
+  bootstrap_replicates: 1000
+  small_sample_units: 20
+
+multiscale:
+  thresholds: [0.10, 0.20, 0.40]
+  depths_per_model: [32, 8, 4]
+  budget_allocation: equal_generations_per_scale
+  h_grid: [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.0]
+
+control:
+  uniform_depths: [4, 8, 16]
+  multiscale_depths_per_model: [16, 8, 4]
+  repeats: 200
+
+estimates:
+  assumed_mean_output_tokens: 4000
+  assumed_output_tokens_per_second: 20000
+  assumed_bytes_per_output_token: 4.0
+
+paths:
+  artifacts: artifacts_deepscaler
+  frozen_name: frozen_deepscaler.yaml

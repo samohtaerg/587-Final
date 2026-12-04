@@ -24,8 +24,21 @@ if [ -f "$VENV_DIR/bin/activate" ]; then
   # shellcheck disable=SC1091
   source "$VENV_DIR/bin/activate"
 fi
-export DEFAULT_CONFIG="${DEFAULT_CONFIG:-configs/countdown_default.yaml}"
-export FROZEN_CONFIG="${FROZEN_CONFIG:-configs/frozen.yaml}"
+# Which experiment (put EXP=... in front of any script; sbatch passes it on to the jobs):
+#   EXP=qwen3       experiment 1 (default): Qwen3-4B-Base vs Thinking-Space/Qwen3-4B-Base-GRPO
+#   EXP=deepscaler  experiment 2: DeepSeek-R1-Distill-Qwen-1.5B vs agentica-org/DeepScaleR-1.5B-Preview
+export EXP="${EXP:-qwen3}"
+case "$EXP" in
+  qwen3)      DEFAULT_CONFIG=configs/countdown_default.yaml;  FROZEN_CONFIG=configs/frozen.yaml ;;
+  deepscaler) DEFAULT_CONFIG=configs/deepscaler_countdown.yaml; FROZEN_CONFIG=configs/frozen_deepscaler.yaml
+              # long reasoning outputs: one chunk can take ~5 minutes, so stop starting chunks at 20 min
+              export COLLECT_SECONDS="${COLLECT_SECONDS:-1200}" ;;
+  *) echo "ERROR: unknown EXP=$EXP (use qwen3 or deepscaler)" >&2; exit 2 ;;
+esac
+export DEFAULT_CONFIG FROZEN_CONFIG
+# the experiment's artifact folder, read from the config (paths: artifacts: ...)
+ARTIFACTS="$(sed -n 's/^  artifacts: *//p' "$DEFAULT_CONFIG" | head -1)"
+export ARTIFACTS="${ARTIFACTS:-artifacts}"
 export PYTHONUNBUFFERED=1
 export PYTHONPATH="$PROJECT_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 RUN="python -m rlvr_audit"
