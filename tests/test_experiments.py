@@ -1,12 +1,13 @@
 """Experiment 2 (DeepScaleR pair): config, prompt format, frozen-file naming, identical questions."""
 from pathlib import Path
 
+import pytest
 import yaml
 
 from rlvr_audit.cli import _frozen_path
-from rlvr_audit.common import Paths, load_config
-from rlvr_audit.prompting import (DS_ASSISTANT, DS_BOS, DS_EOS, DS_USER, INPUT_FORMATS, bos_problem,
-                                  render_prompt, serialize_input)
+from rlvr_audit.common import ConfigError, Paths, load_config
+from rlvr_audit.prompting import (DS_ASSISTANT, DS_BOS, DS_EOS, DS_USER, INPUT_FORMATS, add_special_tokens,
+                                  bos_problem, input_ids_problem, render_prompt, serialize_input)
 from rlvr_audit.questions import generate_pool
 from rlvr_audit.verifier import SUPPORTED_VERSIONS
 
@@ -34,8 +35,87 @@ def test_experiment_2_prompt():
     p = render_prompt(cfg["prompt"]["template"], [38, 59, 58], 39)
     assert "Numbers: 38, 59, 58" in p and "Target: 39" in p and p.endswith("within \\boxed{}.")
     s = serialize_input(p, cfg["prompt"]["format"])
-    assert s == DS_USER + p + DS_ASSISTANT + "<think>\n" and DS_BOS not in s
-    assert serialize_input(p, "deepseek_r1_shared_bos").startswith(DS_BOS + DS_USER)
+    assert s == DS_BOS + DS_USER + p + DS_ASSISTANT + "<think>\n"
+    assert serialize_input(p, "deepseek_r1_shared") == s[len(DS_BOS):]
+    assert add_special_tokens(cfg) is False and add_special_tokens(load_config(EXP1)) is True
+
+
+class FakeTok:
+    """Splits the special DeepSeek tokens out as single ids; optionally adds BOS like a HF tokenizer."""
+    SPECIAL = {DS_BOS: 151646, DS_EOS: 151643, DS_USER: 151644, DS_ASSISTANT: 151645, "<think>": 151648}
+    bos_token_id, eos_token_id, unk_token_id = 151646, 151643, None
+
+    def __init__(self, adds_bos):
+        self.adds_bos = adds_bos
+
+    def encode(self, text, add_special_tokens=True):
+        ids, i = [], 0
+        while i < len(text):
+            for tokstr, tid in self.SPECIAL.items():
+                if text.startswith(tokstr, i):
+                    ids.append(tid)
+                    i += len(tokstr)
+                    break
+            else:
+                ids.append(ord(text[i]))
+                i += 1
+        return ([self.bos_token_id] if (add_special_tokens and self.adds_bos) else []) + ids
+
+    def convert_tokens_to_ids(self, s):
+        return self.SPECIAL.get(s)
+
+
+def _backend(cfg):
+    from rlvr_audit.generation import VLLMBackend
+    return VLLMBackend(cfg)
+
+
+def test_explicit_bos_gives_both_tokenizers_the_same_input():
+    cfg = load_config(EXP2)
+    text = serialize_input("Numbers: 1, 2", cfg["prompt"]["format"])
+    ids = {a: FakeTok(a).encode(text, add_special_tokens=False) for a in (True, False)}
+    assert ids[True] == ids[False] and ids[True][:2] == [151646, 151644]
+    for adds in (True, False):                       # both tokenizer behaviours pass the load check
+        b = _backend(cfg)
+        b._resolve_stop_ids(FakeTok(adds))
+        b._check_bos(FakeTok(adds), adds_special_tokens=add_special_tokens(cfg))
+    # letting a BOS-adding tokenizer add its own BOS to this format would double it
+    b = _backend(cfg)
+    with pytest.raises(ConfigError):
+        b._check_bos(FakeTok(True), adds_special_tokens=True)
+
+
+def test_input_ids_problem():
+    assert input_ids_problem("chatml_shared", [5, 6], 1) is None
+    assert input_ids_problem("deepseek_r1_shared_bos", [1, 5], 1) is None
+    assert "does not start" in input_ids_problem("deepseek_r1_shared_bos", [5, 1], 1)
+    assert "two BOS" in input_ids_problem("deepseek_r1_shared_bos", [1, 1, 5], 1)
+
+
+def test_vllm_backend_passes_token_ids_when_special_tokens_are_off():
+    cfg = load_config(EXP2)
+    b = _backend(cfg)
+    b.tok, b.add_special, b.stop_token_ids = FakeTok(True), False, [151643]
+    seen = {}
+
+    class Out:
+        def __init__(self, ids):
+            self.prompt_token_ids = ids
+            self.outputs = [type("C", (), {"text": "\\boxed{3}", "token_ids": [1, 2], "finish_reason": "stop",
+                                           "stop_reason": None})()]
+
+    class FakeLLM:
+        def generate(self, prompts, params, use_tqdm=False):
+            seen["prompts"] = prompts
+            return [Out(p["prompt_token_ids"]) for p in prompts]
+
+    b.llm = FakeLLM()
+    b._sampling_params = lambda seed: None
+    req = type("R", (), {"model_input": serialize_input("hi", cfg["prompt"]["format"]), "seed": 1,
+                         "request_id": "r1"})()
+    res = b.generate([req])
+    assert seen["prompts"][0]["prompt_token_ids"][:2] == [151646, 151644]   # one BOS, then <｜User｜>
+    assert res[0].input_tokens == len(seen["prompts"][0]["prompt_token_ids"])
 
 
 def test_bos_rules():

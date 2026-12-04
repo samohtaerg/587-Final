@@ -306,7 +306,8 @@ def _preflight_md(rep: dict, cfg: dict) -> str:
                          f"{t['eos_token_id']}, stop ids {t['stop_token_ids']}, input tokens {t['n_input_tokens']}, "
                          f"first ids {t['first_input_ids']}")
             same = tp["base"]["input_ids_sha256"] == tp["rlvr"]["input_ids_sha256"]
-            L.append(f"- identical input token ids: {same}; problems: {tp['problems'] or 'none'}")
+            L.append(f"- identical input token ids: {same}; output encode/decode check: {tp.get('decode_check')}")
+            L.append(f"- problems: {tp['problems'] or 'none'}")
         L.append("")
     L += ["## Models"]
     for role, m in rep["models"].items():
@@ -438,23 +439,31 @@ def _tokenizer_probe(cfg: dict, models: dict) -> dict:
     """Load both tokenizers (no weights) and check, before any GPU job: the shared stop strings map to
     the same single-token ids, EOS is among them, BOS handling fits the prompt format, and the first
     pilot input encodes to identical token ids under both tokenizers."""
-    from .prompting import bos_problem
+    from .prompting import add_special_tokens, bos_problem, input_ids_problem
     try:
         from transformers import AutoTokenizer
         q = Q.generate_pool(cfg, "pilot", 1)[0]
-        text = serialize_input(q["prompt_text"], cfg["prompt"]["format"])
-        out, problems = {}, []
+        fmt = cfg["prompt"]["format"]
+        text = serialize_input(q["prompt_text"], fmt)
+        special = add_special_tokens(cfg)
+        # a typical ending, decoded back with both tokenizers (detokenization must agree too)
+        sample = ("Try 25 + 75 = 100, then 100 * 2 = 200.\n</think>\n\n**Final Answer**\n\\[\n"
+                  "\\boxed{(25 + 75) \\times 2}\n\\]")
+        out, problems, toks = {}, [], {}
         for role in ("base", "rlvr"):
             m = models[role]
             tok = AutoTokenizer.from_pretrained(m["model_id"], revision=m.get("sha"))
-            ids = list(tok.encode(text))
+            toks[role] = tok
+            ids = list(tok.encode(text, add_special_tokens=special))
             bos = tok.bos_token_id
             stop = {}
             for st in cfg["generation"]["stop_token_strings"]:
                 tid = tok.convert_tokens_to_ids(st)
                 stop[st] = None if tid is None or (tok.unk_token_id is not None and tid == tok.unk_token_id) else int(tid)
-            adds_bos = bool(ids) and bos is not None and ids[0] == bos
+            probe_ids = list(tok.encode("probe", add_special_tokens=special))
+            adds_bos = bool(probe_ids) and bos is not None and probe_ids[0] == bos
             out[role] = {"bos_token_id": bos, "eos_token_id": tok.eos_token_id, "adds_bos_token": adds_bos,
+                         "add_special_tokens": special,
                          "stop_token_ids": stop, "n_input_tokens": len(ids), "input_ids_sha256": sha256_obj(ids),
                          "first_input_ids": ids[:8]}
             if any(v is None for v in stop.values()):
@@ -462,13 +471,20 @@ def _tokenizer_probe(cfg: dict, models: dict) -> dict:
                                 f"{[k for k, v in stop.items() if v is None]}")
             if tok.eos_token_id is not None and tok.eos_token_id not in stop.values():
                 problems.append(f"{role}: EOS id {tok.eos_token_id} is not among the stop ids {stop}")
-            p = bos_problem(cfg["prompt"]["format"], adds_bos)
+            p = bos_problem(fmt, adds_bos) or input_ids_problem(fmt, ids, bos)
             if p:
                 problems.append(f"{role}: {p}")
         if out["base"]["stop_token_ids"] != out["rlvr"]["stop_token_ids"]:
             problems.append("the stop strings map to different ids in the two tokenizers")
         if out["base"]["input_ids_sha256"] != out["rlvr"]["input_ids_sha256"]:
             problems.append("the same input string encodes to different token ids in the two tokenizers")
+        sample_ids = list(toks["base"].encode(sample, add_special_tokens=False))
+        dec = {r: toks[r].decode(sample_ids, skip_special_tokens=bool(cfg["generation"].get("skip_special_tokens", True)))
+               for r in ("base", "rlvr")}
+        out["decode_check"] = {"same_ids": sample_ids == list(toks["rlvr"].encode(sample, add_special_tokens=False)),
+                               "same_text": dec["base"] == dec["rlvr"], "round_trip": dec["base"] == sample}
+        if not (out["decode_check"]["same_ids"] and out["decode_check"]["same_text"]):
+            problems.append(f"the two tokenizers encode or decode model output differently: {out['decode_check']}")
         out["problems"] = problems
         return out
     except Exception as exc:  # noqa: BLE001

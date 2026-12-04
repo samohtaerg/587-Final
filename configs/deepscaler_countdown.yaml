@@ -50,10 +50,13 @@ task:
   shuffle: true
 
 prompt:
-  # deepseek_r1_shared: "<｜User｜>{prompt}<｜Assistant｜><think>\n" built by this code, identical for both
-  # models; the tokenizer adds BOS (checked in preflight and at model load; if a tokenizer does not,
-  # use deepseek_r1_shared_bos). Braces for \boxed are doubled because the template is str.format-ed.
-  format: deepseek_r1_shared
+  # deepseek_r1_shared_bos: "<｜begin▁of▁sentence｜><｜User｜>{prompt}<｜Assistant｜><think>\n" built by this
+  # code, identical for both models, and encoded exactly as written (add_special_tokens: false). The
+  # preflight on Torch found that the base repo's tokenizer does not add BOS while DeepScaleR's does, so
+  # letting each tokenizer add its own special tokens would give the two models different inputs.
+  # Braces for \boxed are doubled because the template is str.format-ed.
+  format: deepseek_r1_shared_bos
+  add_special_tokens: false
   template: |-
     Use each of the following numbers exactly once to make the target.
     Numbers: {numbers}

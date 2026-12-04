@@ -15,7 +15,7 @@ from typing import Callable
 
 from .cache import BudgetExhausted, CostLedger, GenerationStore, cache_key
 from .common import ConfigError, decode_config, decode_config_hash, experiment_id, stable_int, utc_now
-from .prompting import bos_problem, input_hash, serialize_input
+from .prompting import add_special_tokens, bos_problem, input_hash, input_ids_problem, serialize_input
 
 
 @dataclass
@@ -112,12 +112,11 @@ class Backend:
         """Record whether a BOS id starts the encoded input, and refuse a prompt format that would end
         up without BOS or with two (e.g. deepseek_r1_shared needs the tokenizer to add it)."""
         self.bos_token_id = getattr(tokenizer, "bos_token_id", None)
-        if adds_special_tokens:
-            ids = list(tokenizer.encode("probe"))
-            self.adds_bos_token = bool(ids) and self.bos_token_id is not None and ids[0] == self.bos_token_id
-        else:
-            self.adds_bos_token = False
-        problem = bos_problem(self.cfg["prompt"]["format"], self.adds_bos_token)
+        fmt = self.cfg["prompt"]["format"]
+        ids = list(tokenizer.encode("probe", add_special_tokens=adds_special_tokens))
+        self.adds_bos_token = bool(ids) and self.bos_token_id is not None and ids[0] == self.bos_token_id
+        sample = list(tokenizer.encode(serialize_input("probe", fmt), add_special_tokens=adds_special_tokens))
+        problem = bos_problem(fmt, self.adds_bos_token) or input_ids_problem(fmt, sample, self.bos_token_id)
         if problem:
             raise ConfigError(problem)
 
@@ -160,8 +159,12 @@ class VLLMBackend(Backend):
         self._SamplingParams = SamplingParams
         self.vllm_version = vllm.__version__
         tok = self.llm.get_tokenizer()
+        self.tok = tok
         self._resolve_stop_ids(tok)
-        self._check_bos(tok, adds_special_tokens=True)   # vLLM encodes text prompts with special tokens
+        # true: vLLM encodes the text prompt itself (with special tokens, experiment 1);
+        # false: we encode it without special tokens and pass the token ids (experiment 2)
+        self.add_special = add_special_tokens(self.cfg)
+        self._check_bos(tok, adds_special_tokens=self.add_special)
         self.topk_disabled = SamplingParams().top_k  # this version's "disabled" sentinel (-1 or 0)
         self.model_spec = model_spec
 
@@ -186,7 +189,12 @@ class VLLMBackend(Backend):
     def generate(self, requests: list[GenRequest]) -> list[GenResult]:
         params = [self._sampling_params(r.seed) for r in requests]
         t0 = time.time()
-        outs = self.llm.generate([r.model_input for r in requests], params, use_tqdm=False)
+        if self.add_special:
+            prompts = [r.model_input for r in requests]
+        else:
+            prompts = [{"prompt_token_ids": list(self.tok.encode(r.model_input, add_special_tokens=False))}
+                       for r in requests]
+        outs = self.llm.generate(prompts, params, use_tqdm=False)
         dt = (time.time() - t0) / max(1, len(requests))
         res = []
         for r, o in zip(requests, outs):
@@ -200,7 +208,7 @@ class VLLMBackend(Backend):
                 "engine_kwargs": self.engine_kwargs, "dropped_engine_kwargs": self.dropped_engine_kwargs,
                 "stop_token_ids": self.stop_token_ids, "eos_token_id": self.eos_token_id,
                 "bos_token_id": self.bos_token_id, "adds_bos_token": self.adds_bos_token,
-                "latency_scope": "batch_amortized", "python": platform.python_version(), **_gpu_info()}
+                "add_special_tokens": self.add_special, "latency_scope": "batch_amortized", "python": platform.python_version(), **_gpu_info()}
 
     def unload(self) -> None:
         try:

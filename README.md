@@ -55,7 +55,8 @@ squeue -u $USER                                    # 看作业；最新日志：
 - base：`deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`；RLVR：`agentica-org/DeepScaleR-1.5B-Preview`（在上面这个 base 上做 GRPO，模型卡写明 base_model，preflight 会核对）。
 - 与实验 1 完全相同：task、master seed 和各题池的 seed block，所以正式 audit / reference 题目一模一样，两对模型可以逐题配对比较；题池大小、深度、回放与对照设计、估计方法。
 - 预先改动的四处（理由写在 `configs/deepscaler_countdown.yaml` 开头）：
-  - 输入用 DeepSeek-R1 的对话格式（`deepseek_r1_shared`，以 `<think>\n` 结尾），答案写在 `\boxed{}` 里，这是两个模型训练时用的格式。实验 1 有约 30% 解出来的答案因为最后一行格式不对被判错。
+  - 输入用 DeepSeek-R1 的对话格式（`deepseek_r1_shared_bos`：开头写明 BOS，以 `<think>\n` 结尾），答案写在 `\boxed{}` 里，这是两个模型训练时用的格式。实验 1 有约 30% 解出来的答案因为最后一行格式不对被判错。
+  - 这串文本按原样编码（`prompt.add_special_tokens: false`），再把 token id 交给 vLLM。原因：preflight 查到 base 仓库的 tokenizer 不自动加 BOS，DeepScaleR 的会加，让它们各自加就会给两个模型不同的输入。
   - 解码用 temperature 0.6、top_p 0.95，即 DeepSeek 对 R1 系列的建议设置，也是 DeepScaleR 评测时用的设置。
   - 推理链很长：pilot 用 16384 个新 token，冻结时根据 pilot 测得的长度选上限。
   - verifier 用 `countdown-boxed-v4`：读最后的 `\boxed{}`，`\frac{A}{B}` 当作除法，允许开头写“目标 =”。
