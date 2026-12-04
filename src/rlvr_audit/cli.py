@@ -29,7 +29,7 @@ from .prompting import input_hash, serialize_input
 from .replay import IncompleteBankError, RolloutBank, analyze_full_bank, control_bank, run_replays
 from .scoring import score_all
 from .tail_bounds import beta_bound, best_case_resolution
-from .verifier import VERIFIER_VERSION
+from .verifier import SUPPORTED_VERSIONS
 
 EXIT_BUDGET = 3
 PILOT_POOLS = ("pilot", "pilot_r2", "pilot_r3")
@@ -451,6 +451,11 @@ def cmd_pilot(args) -> int:
     sub = scores[scores["pool"] == pool]
     wall = {r: ledger.data["by_run"].get(f"pilot/{pool}/{r}", {}).get("wall_time_s") for r in ("base", "rlvr")}
     summary = _summarize_scores(sub, wall)
+    n_numbers = {q["record_id"]: len(q["numbers"]) for q in rows}
+    ok = sub[sub["status"] == "ok"].assign(n_numbers=lambda d: d["record_id"].map(n_numbers))
+    for role, g in ok.groupby("model_role"):
+        summary[role]["accuracy_by_n_numbers"] = {int(k): round(float(v), 4)
+                                                  for k, v in g.groupby("n_numbers")["correct"].mean().items()}
     rec = _pilot_recommendation(summary, max_new, cfg["generation"]["max_new_tokens_candidates"])
     gens = {}
     for role in ("base", "rlvr"):
@@ -549,7 +554,9 @@ def cmd_freeze(args) -> int:
     for role in ("base", "rlvr"):
         cfg["models"][role]["revision"] = specs[role]["revision"]
         cfg["models"][role]["tokenizer_revision"] = specs[role]["tokenizer_revision"]
-    cfg["resolved"] = {"generator": Q.generator_info(), "verifier_version": VERIFIER_VERSION,
+    if cfg["verifier"]["version"] not in SUPPORTED_VERSIONS:
+        raise ConfigError(f"verifier.version must be one of {SUPPORTED_VERSIONS}")
+    cfg["resolved"] = {"generator": Q.generator_info(), "verifier_version": cfg["verifier"]["version"],
                        "stop_token_ids": stop_ids["base"], "pilot_rounds_used": matching,
                        "pilot_summary_sha256": {p: sha256_file(paths.pilot / f"{p}_summary.json") for p in summaries},
                        "budget_projection": projection,
@@ -573,7 +580,7 @@ def cmd_freeze(args) -> int:
     manifest = {
         "experiment_id": cfg["experiment"]["name"], "created": utc_now(),
         "freeze_hash": cfg["freeze"]["freeze_hash"], "frozen_config": str(out_path),
-        "models": specs, "verifier_version": VERIFIER_VERSION, "generator": cfg["resolved"]["generator"],
+        "models": specs, "verifier_version": cfg["verifier"]["version"], "generator": cfg["resolved"]["generator"],
         "prompt_format": cfg["prompt"]["format"], "decode_config": decode_config(cfg),
         "decode_config_hash": dch, "stop_token_ids": stop_ids["base"],
         "questions": qinfo, "duplicates": Q.duplicate_report(all_rows), "code": _code_version(),

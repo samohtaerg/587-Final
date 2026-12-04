@@ -2,6 +2,8 @@ import pytest
 
 from rlvr_audit.verifier import check_generator_solution, rewrite_without_unary, verify
 
+V1, V2 = "countdown-strict-v1", "countdown-strict-v2"
+
 NUMS = [25, 3, 7, 50]
 TARGET = 25 * 3 + 50 - 7  # 118
 
@@ -45,9 +47,14 @@ def test_exact_rational_arithmetic():
     assert verify("FINAL: 7/3", [7, 3], 2, False).failure_reason == "wrong_value"
 
 
-@pytest.mark.parametrize("expr", ["2.5*2", "25*3 + 50 - 7.0", "25*3 + 50 - 7.", "1e2", "3j"])
+@pytest.mark.parametrize("expr", ["2.5*2", "25*3 + 50 - 7.0", "1e2", "3j"])
 def test_floats_and_non_integer_literals_rejected(expr):
     assert v(f"FINAL: {expr}").failure_reason == "illegal_ast"
+
+
+def test_trailing_period_is_float_in_v1_and_punctuation_in_v2():
+    assert v("FINAL: 25*3 + 50 - 7.", version=V1).failure_reason == "illegal_ast"
+    assert v("FINAL: 25*3 + 50 - 7.").correct == 1
 
 
 @pytest.mark.parametrize("expr", [
@@ -69,18 +76,42 @@ def test_truncated_output_always_fails_even_with_correct_line():
     assert r.correct == 0 and r.failure_reason == "truncated"
 
 
+@pytest.mark.parametrize("version", [V1, V2])
 @pytest.mark.parametrize("text", [
     "", "   \n\n", "The answer is 25*3 + 50 - 7", "FINAL: 25*3 + 50 - 7\nHope this helps!",
-    "final: 25*3 + 50 - 7", "**FINAL:** 25*3 + 50 - 7",
+    "final: 25*3 + 50 - 7", "Final answer: 25*3 + 50 - 7",
 ])
-def test_missing_final(text):
-    assert v(text).failure_reason == "missing_final"
+def test_missing_final(text, version):
+    assert v(text, version=version).failure_reason == "missing_final"
 
 
-@pytest.mark.parametrize("text", ["FINAL:", "FINAL: 25*3 + 50 - 7 = 118", "FINAL: (25*3 + 50 - 7",
-                                  "FINAL: 25*3 + 50 - 7;"])
-def test_format_errors(text):
-    assert v(text).failure_reason == "format_error"
+@pytest.mark.parametrize("version", [V1, V2])
+@pytest.mark.parametrize("text", ["FINAL:", "FINAL: (25*3 + 50 - 7", "FINAL: 25*3 + 50 - 7;", "**FINAL:** Not possible."])
+def test_format_errors(text, version):
+    assert v(text, version=version).failure_reason in {"format_error", "missing_final"}
+    assert v(text, version=version).correct == 0
+
+
+@pytest.mark.parametrize("text", [
+    "**FINAL:** 25*3 + 50 - 7", "**FINAL**: 25*3 + 50 - 7", "FINAL: `25*3 + 50 - 7`", "FINAL: $25*3 + 50 - 7$",
+    "**FINAL:** \\(25 \\times 3 + 50 - 7\\)", "FINAL: \\[ 25 \\cdot 3 + 50 - 7 \\]", "FINAL: \\boxed{25*3+50-7}",
+    "FINAL: 25*3 + 50 - 7 = 118", "**FINAL:** `25*3 + 50 - 7` = 118.", "FINAL: \\left(25*3\\right) + 50 - 7",
+])
+def test_v2_accepts_presentation_wrappers_that_v1_rejects(text):
+    assert v(text).correct == 1, v(text)
+    assert v(text, version=V1).correct == 0
+
+
+def test_v2_stated_value_must_equal_target():
+    r = v("FINAL: 25*3 + 50 - 7 = 117")
+    assert r.correct == 0 and r.failure_reason == "wrong_value" and "117" in r.failure_detail
+
+
+def test_v2_does_not_strip_inside_the_expression():
+    assert v("FINAL: 25**3 + 50 - 7").failure_reason == "illegal_ast"      # power stays illegal
+    assert v("**FINAL:** 25*3 + 50 - 7 + \\frac{1}{1}").correct == 0          # LaTeX fractions unsupported
+    with pytest.raises(ValueError):
+        v("FINAL: 1", version="countdown-strict-v9")
 
 
 def test_only_last_nonempty_line_counts():
@@ -112,4 +143,6 @@ def test_generator_solutions_valid_on_real_generator():
     assert len(rows) == 24
     for r in rows:
         assert verify(f"FINAL: {r['solution_check']['witness_expression']}", r["numbers"], r["target"], False).correct
-        assert 4 <= len(r["numbers"]) <= 6 and 1 <= r["target"] <= 1000
+        t = cfg["task"]
+        assert t["min_numbers"] <= len(r["numbers"]) <= t["max_numbers"]
+        assert t["min_target"] <= r["target"] <= t["max_target"]

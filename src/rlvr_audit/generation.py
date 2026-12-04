@@ -222,6 +222,7 @@ class TransformersBackend(Backend):
             top_k=0 if int(d["top_k"]) == -1 else int(d["top_k"]),   # 0 disables top-k in HF
             min_p=None if float(d["min_p"]) == 0 else float(d["min_p"]),
             repetition_penalty=float(d["repetition_penalty"]), max_new_tokens=int(d["max_new_tokens"]),
+            stop_strings=list(d["stop_strings"]) or None,
             eos_token_id=list(self.stop_token_ids),
             pad_token_id=self.tok.pad_token_id if self.tok.pad_token_id is not None else self.stop_token_ids[0])
 
@@ -237,14 +238,20 @@ class TransformersBackend(Backend):
             enc = self.tok(r.model_input, return_tensors="pt", add_special_tokens=False).to(self.model.device)
             t0 = time.time()
             with torch.no_grad():
-                out = self.model.generate(**enc, generation_config=gc)
+                out = self.model.generate(**enc, generation_config=gc, tokenizer=self.tok)
             dt = time.time() - t0
             gen = out[0, enc["input_ids"].shape[1]:].tolist()
             stopped = bool(gen) and gen[-1] in self.stop_token_ids
-            finish = "stop" if stopped or len(gen) < int(self.decode["max_new_tokens"]) else "length"
+            stop_reason = str(gen[-1]) if stopped else None
             text = self.tok.decode(gen, skip_special_tokens=bool(self.decode["skip_special_tokens"]))
+            # match vLLM: a stop string ends the output and is not included in it
+            hits = [(text.find(sx), sx) for sx in self.decode["stop_strings"] if sx in text]
+            if hits:
+                pos, sx = min(hits)
+                text, stopped, stop_reason = text[:pos], True, sx
+            finish = "stop" if stopped or len(gen) < int(self.decode["max_new_tokens"]) else "length"
             res.append(GenResult(r.request_id, text, int(enc["input_ids"].shape[1]), len(gen), finish,
-                                 str(gen[-1]) if stopped else None, dt))
+                                 stop_reason, dt))
         return res
 
     def fingerprint(self) -> dict:

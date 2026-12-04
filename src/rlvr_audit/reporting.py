@@ -425,7 +425,8 @@ def make_report(cfg: dict, paths: Paths, manifest: dict, log=print) -> None:
             pr = pts[(pts["design"] == prim) & (pts["budget_requested"] == b)].set_index("replay_id")
             if md.empty or pr.empty:
                 continue
-            j = md[["absdev"]].join(pr[["absdev"]], lsuffix="_md", rsuffix="_pr", how="inner")
+            j = md[["absdev"]].rename(columns={"absdev": "absdev_md"}).join(
+                pr[["absdev"]].rename(columns={"absdev": "absdev_pr"}), how="inner")
             frac = float((j["absdev_md"] < j["absdev_pr"]).mean())
             uni = pts[(pts["budget_requested"] == b) & pts["design"].str.startswith("uniform_n")]
             best = uni.groupby("design")["absdev"].median().idxmin()

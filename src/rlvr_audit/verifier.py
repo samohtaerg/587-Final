@@ -1,10 +1,19 @@
-"""Strict binary verifier for Countdown answers.
+r"""Strict binary verifier for Countdown answers (two frozen versions).
 
-Rules (version countdown-strict-v1):
+countdown-strict-v1:
   1. Only the last non-empty line is inspected; it must match ``FINAL: <expression>``
      (case-sensitive, no markup).
   2. The glyphs U+00D7 (x), U+00F7 (/) and U+2212 (minus) are mapped to * / -.
      No other normalisation is applied.
+countdown-strict-v2 (default; chosen from pilot round 1, before any formal data):
+  same as v1, except that presentation wrappers on the FINAL line are removed first:
+  markdown emphasis/code around the label or the whole expression (``**FINAL:**``,
+  ```expr```), math delimiters around the whole expression ($..$, \(..\), \[..\],
+  \boxed{..}), LaTeX operator names \times \cdot \div \left \right, a trailing
+  period and a trailing ``= <integer>`` (a stated value must equal the target, otherwise
+  the answer is wrong_value). The expression itself is judged exactly as in v1
+  (e.g. ``2**3`` inside the expression is still an illegal power).
+Rules common to both versions:
   3. The expression is parsed with ``ast`` (never ``eval``). Allowed nodes: decimal
      integer literals, parentheses, binary + - * /. Unary minus is rejected unless
      ``allow_unary`` is set (it is not, in the frozen experiment).
@@ -22,7 +31,8 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 from typing import Optional
 
-VERIFIER_VERSION = "countdown-strict-v1"
+VERIFIER_VERSION = "countdown-strict-v2"
+SUPPORTED_VERSIONS = ("countdown-strict-v1", "countdown-strict-v2")
 MAX_EXPR_CHARS = 512
 
 FAILURE_REASONS = (
@@ -36,6 +46,11 @@ FAILURE_REASONS = (
 )
 
 _FINAL_RE = re.compile(r"^FINAL:[ \t]*(.*?)[ \t]*$")
+_FINAL_RE_V2 = re.compile(r"^[*_`\s]*FINAL[*_`\s]*:(.*)$")
+_LATEX_OPS = (("\\times", "*"), ("\\cdot", "*"), ("\\div", "/"), ("\\left", ""), ("\\right", ""))
+_MATH_DELIMS = (("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]"))
+_BOXED_RE = re.compile(r"^\\boxed\{(.*)\}$", re.S)
+_TRAILING_EQ_RE = re.compile(r"\s*=\s*([0-9]+)\s*$")
 _UNICODE_OPS = {"×": "*", "÷": "/", "−": "-"}
 _INT_LITERAL_RE = re.compile(r"^(0|[1-9][0-9]*)$")
 _BINOPS = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
@@ -67,21 +82,59 @@ def last_nonempty_line(text: str) -> Optional[str]:
     return None
 
 
-def extract_final(text: str) -> tuple[Optional[str], Optional[str]]:
+def _check_version(version: str) -> None:
+    if version not in SUPPORTED_VERSIONS:
+        raise ValueError(f"unknown verifier version {version!r}; supported: {SUPPORTED_VERSIONS}")
+
+
+def extract_final(text: str, version: str = VERIFIER_VERSION) -> tuple[Optional[str], Optional[str]]:
     """Return (expression, None) or (None, failure_reason)."""
+    _check_version(version)
     line = last_nonempty_line(text or "")
     if line is None:
         return None, "missing_final"
-    m = _FINAL_RE.match(line)
+    m = (_FINAL_RE if version == "countdown-strict-v1" else _FINAL_RE_V2).match(line)
     if m is None:
         return None, "missing_final"
     return m.group(1), None
 
 
-def normalize_expression(expr: str) -> str:
+def _strip_wrappers_v2(expr: str) -> tuple[str, list[int]]:
+    """Remove presentation wrappers; return the bare expression and any stated '= n' values."""
+    claims: list[int] = []
+    for src, dst in _LATEX_OPS:
+        expr = expr.replace(src, dst)
+    while True:
+        old = expr
+        expr = expr.strip().strip("*_`").strip()
+        expr = expr.rstrip(".").strip()
+        for a, b in _MATH_DELIMS:
+            if len(expr) >= len(a) + len(b) and expr.startswith(a) and expr.endswith(b):
+                expr = expr[len(a):len(expr) - len(b)]
+                break
+        m = _BOXED_RE.match(expr)
+        if m:
+            expr = m.group(1)
+        m = _TRAILING_EQ_RE.search(expr)
+        if m:
+            claims.append(int(m.group(1)))
+            expr = expr[:m.start()]
+        if expr == old:  # every step only removes characters, so this terminates
+            return expr, claims
+
+
+def _normalize(expr: str, version: str) -> tuple[str, list[int]]:
+    _check_version(version)
     for src, dst in _UNICODE_OPS.items():
         expr = expr.replace(src, dst)
-    return expr.strip()
+    claims: list[int] = []
+    if version != "countdown-strict-v1":
+        expr, claims = _strip_wrappers_v2(expr)
+    return expr.strip(), claims
+
+
+def normalize_expression(expr: str, version: str = VERIFIER_VERSION) -> str:
+    return _normalize(expr, version)[0]
 
 
 def parse_expression(expr: str, allow_unary: bool = False) -> tuple[ast.Expression, list[int]]:
@@ -153,13 +206,13 @@ def _multiset_detail(used: list[int], given: list[int]) -> str:
 
 
 def verify(raw_output: Optional[str], numbers: list[int], target: int, truncated: bool,
-           allow_unary: bool = False) -> VerifyResult:
-    expr, reason = extract_final(raw_output or "")
+           allow_unary: bool = False, version: str = VERIFIER_VERSION) -> VerifyResult:
+    expr, reason = extract_final(raw_output or "", version)
     if truncated:
         return VerifyResult(0, "truncated", "finish_reason=length", expr, None)
     if expr is None:
         return VerifyResult(0, reason, "last non-empty line is not 'FINAL: <expression>'", None, None)
-    normalized = normalize_expression(expr)
+    normalized, claims = _normalize(expr, version)
     try:
         tree, literals = parse_expression(normalized, allow_unary=allow_unary)
     except _Reject as rej:
@@ -172,6 +225,9 @@ def verify(raw_output: Optional[str], numbers: list[int], target: int, truncated
         return VerifyResult(0, "division_by_zero", "division by zero", expr, None)
     if value != Fraction(int(target)):
         return VerifyResult(0, "wrong_value", f"value={value} target={target}", expr, str(value))
+    bad_claims = [c for c in claims if c != int(target)]
+    if bad_claims:
+        return VerifyResult(0, "wrong_value", f"stated '= {bad_claims[0]}' but target={target}", expr, str(value))
     return VerifyResult(1, None, None, expr, str(value))
 
 
@@ -307,18 +363,20 @@ def _fmt(t, as_factor: bool = False) -> str:
 def rewrite_without_unary(expr: str) -> Optional[str]:
     """Exact rewrite of an expression into the strict grammar, or None if impossible."""
     try:
-        tree, _ = parse_expression(normalize_expression(expr), allow_unary=True)
+        tree, _ = parse_expression(normalize_expression(expr, "countdown-strict-v1"), allow_unary=True)
         return _fmt(_build_positive(tree))
     except (_Reject, _Unrewritable):
         return None
 
 
 def check_generator_solution(solution: str, numbers: list[int], target: int) -> dict:
-    strict = verify(f"FINAL: {solution}", numbers, target, truncated=False)
+    # the witness must pass the strictest version, so it is valid under every version
+    strict = verify(f"FINAL: {solution}", numbers, target, truncated=False, version="countdown-strict-v1")
     rewritten = solution if strict.correct else rewrite_without_unary(solution)
     rewritten_ok = False
     if rewritten is not None:
-        rewritten_ok = bool(verify(f"FINAL: {rewritten}", numbers, target, truncated=False).correct)
+        rewritten_ok = bool(verify(f"FINAL: {rewritten}", numbers, target, truncated=False,
+                                   version="countdown-strict-v1").correct)
     return {
         "strict_ok": bool(strict.correct),
         "strict_failure": strict.failure_reason,

@@ -8,7 +8,7 @@ import pandas as pd
 from .cache import GenerationStore
 from .common import Paths
 from .questions import load_pool
-from .verifier import VERIFIER_VERSION, verify
+from .verifier import SUPPORTED_VERSIONS, verify
 
 SCORE_COLUMNS = ["request_id", "cache_key", "experiment_id", "pool", "record_id", "model_role", "model_id",
                  "model_revision", "rollout_index", "seed", "backend", "status", "retry_count", "input_tokens",
@@ -24,8 +24,8 @@ def _questions_for(paths: Paths, pool: str, cache: dict) -> dict:
 
 def score_all(cfg: dict, paths: Paths, log=print) -> pd.DataFrame:
     version = cfg["verifier"]["version"]
-    if version != VERIFIER_VERSION:
-        raise RuntimeError(f"config asks for verifier {version} but the code implements {VERIFIER_VERSION}")
+    if version not in SUPPORTED_VERSIONS:
+        raise RuntimeError(f"config asks for verifier {version}; this code implements {SUPPORTED_VERSIONS}")
     allow_unary = bool(cfg["verifier"].get("allow_unary_minus", False))
     out_path = paths.scores_versioned(version)
     prev = pd.read_parquet(out_path) if out_path.exists() else pd.DataFrame(columns=SCORE_COLUMNS)
@@ -41,7 +41,8 @@ def score_all(cfg: dict, paths: Paths, log=print) -> pd.DataFrame:
             row = {k: rec.get(k) for k in SCORE_COLUMNS if k in rec}
             row["verifier_version"] = version
             if rec["status"] == "ok":
-                res = verify(rec["raw_output"], q["numbers"], q["target"], bool(rec["truncated"]), allow_unary)
+                res = verify(rec["raw_output"], q["numbers"], q["target"], bool(rec["truncated"]), allow_unary,
+                             version=version)
                 row.update(correct=float(res.correct), failure_reason=res.failure_reason,
                            failure_detail=res.failure_detail, extracted_expression=res.extracted_expression)
             else:  # a failed request is missing data, never a wrong answer
