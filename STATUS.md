@@ -10,6 +10,8 @@
 - `compare-verifiers` 结果：RLVR 在 strict-v3 下 49.0%（3 个数 59.6%，4 个数 36.4%），boxed-v3 下 56.2%；base 0.5%。差距未到 10 个百分点，保留 strict-v3。
 - 提交方式改为 Torch 上的“采集链”：29 分钟、可进可抢占分区的 GPU 作业接力生成，完成后自动提交 CPU 分析作业（见 README 第 2 节）。用假的 `sbatch` 在本地完整测过链条：多节接力、断点续跑、换 GPU 型号的保护、完成后的分析。
 - 参照 empire-ai benchmark 补了卡死守卫（`timeout`，第 28 分钟硬停止）、GPU 利用率采样、缓存全部移到 scratch；经验整理成 `docs/TORCH_HPC_PLAYBOOK.md`。
+- 正式运行完成（H200，full pools，4,109 万输出 token，生成约 1.3 GPU 小时）：mean gain 0.42，W_count 0.033 [0.024, 0.041]（approximate_substantial），每题采 8 次在各预算下最稳，多深度不如 n=8，tail 区间与 Hoeffding 区间全部 unresolved，同模型对照修正后 W ≈ 0。
+- 报告修复：第 8 节对照表按 bank 去重，RLVR 对照的回放行不再丢失。新增第 4b 节与图 5：按数字个数分解 W。
 
 # 最初交付时的状态：implementation-only
 

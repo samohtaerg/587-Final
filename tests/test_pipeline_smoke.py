@@ -82,7 +82,13 @@ def test_full_pipeline_with_mock_backend(smoke):
     assert main(["report", "--config", frozen]) == 0
     report = (art / "report.md").read_text()
     assert "MOCK BACKEND" in report
-    for f in ("fig1_gain_heterogeneity", "fig2_equal_budget", "fig3_intervals", "fig4_same_checkpoint_control"):
+    for bank in ("control_base", "control_rlvr"):       # both control banks appear with their replays
+        assert f"| {bank} | uniform_n4 |" in report
+    assert "## 4b. Where does the heterogeneity come from?" in report
+    summary = json.loads((art / "reference_summary.json").read_text())
+    assert summary["decomposition_by_n_numbers"]["audit_full_bank"]["valid"]
+    for f in ("fig1_gain_heterogeneity", "fig2_equal_budget", "fig3_intervals", "fig4_same_checkpoint_control",
+              "fig5_where_heterogeneity_comes_from"):
         assert (art / "figures" / f"{f}.png").exists()
     costs = json.loads((art / "physical_costs.json").read_text())
     assert costs["totals"]["physical_calls"] == 2 * (4 * 4 + 40 * 32 + 10 * 64)

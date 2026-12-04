@@ -660,6 +660,20 @@ def _bank(cfg: dict, paths: Paths, pool: str, partial: bool) -> RolloutBank:
                                    _record_order(paths, pool), partial=partial)
 
 
+def _decompose(cfg: dict, paths: Paths, bank: RolloutBank, pool: str) -> dict:
+    """Split W into the part explained by how many numbers a question has and the rest."""
+    from .decomposition import decompose_w
+    n_numbers = {q["record_id"]: len(q["numbers"]) for q in Q.load_pool(paths.questions_pool(pool))}
+    groups = [n_numbers[r] for r in bank.record_ids]
+    kB = bank.arms["base"].correct.sum(1)
+    kR = bank.arms["rlvr"].correct.sum(1)
+    n = np.full(len(kB), bank.depth)
+    rng = np.random.default_rng(int(cfg["experiment"]["master_seed"]) + (1 if pool == "audit" else 0))
+    res = decompose_w(kB, n, kR, n, groups, int(cfg["replay"]["bootstrap_replicates"]),
+                      float(cfg["experiment"]["alpha"]), rng)
+    return {"attribute": "n_numbers", "pool": pool, "depth": bank.depth, **res}
+
+
 def cmd_analyze_reference(args) -> int:
     cfg, paths, _ = _load_frozen(args)
     out = {"time": utc_now(), "note": "reference estimates are estimates, not ground truth"}
@@ -669,7 +683,11 @@ def cmd_analyze_reference(args) -> int:
         aud = _bank(cfg, paths, "audit", args.partial)
         out["audit_full_bank_descriptive"] = analyze_full_bank(aud, cfg, "audit_full_bank", partial=args.partial)
     except Exception as exc:  # noqa: BLE001
+        aud = None
         out["audit_full_bank_descriptive"] = {"error": repr(exc)}
+    out["decomposition_by_n_numbers"] = {"reference": _decompose(cfg, paths, ref, "reference")}
+    if aud is not None:
+        out["decomposition_by_n_numbers"]["audit_full_bank"] = _decompose(cfg, paths, aud, "audit")
     write_json(paths.reference_summary, out)
     r = out["reference"]
     _log(f"reference: m={r['n_questions']} mean_gain={r['estimates']['mean_gain']:.4f} "

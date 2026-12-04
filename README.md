@@ -73,7 +73,7 @@ Torch 上作业怎么写、资源怎么配、踩过哪些坑，整理在 [docs/T
 | freeze | 写 `configs/frozen.yaml`（钉死模型/tokenizer SHA、stop token id、`max_new_tokens`、verifier 版本、生成器信息、预算投影）和 `artifacts/manifest.json`；此时才生成正式 audit/reference 题目 | 需要 `--reviewed`；pilot 投影超上限时需要 `--acknowledge-budget-risk`；不覆盖已有冻结文件 |
 | collect | 逐模型生成；原始输出先落盘（追加写 + fsync）再记账；按相同 request_id 和 seed 重试；失败记为缺失；`--deadline-epoch` 到点后不再开新批（退出码 4） | 校验 freeze hash、题目文件 hash、引擎版本一致；每块请求按最坏情况（全部写满 `max_new_tokens`）预留 token，中途被杀的那批按上限记账，因此上限不会被突破 |
 | score | 版本化 verifier 判分，写 `scores_<version>.parquet` 与 `scores.parquet` | 不修改原始记录；失败请求的 `correct` 为空，从不记为答错 |
-| analyze-reference | reference 池全部生成：μ̂、naive、噪声修正、Ŵ_count、Ŵ_pair、题目级 bootstrap 区间、Hoeffding 区间；另给 audit 全库描述值 | 标注 approximate；不把参考点估计当真值 |
+| analyze-reference | reference 池全部生成：μ̂、naive、噪声修正、Ŵ_count、Ŵ_pair、题目级 bootstrap 区间、Hoeffding 区间；另给 audit 全库描述值；按“3 个数 / 4 个数”把 W 拆成组间与组内两部分（`decomposition.py`） | 标注 approximate；不把参考点估计当真值 |
 | replay | 200 次受限访问回放（uniform n=4/8/16/32、multidepth 32/8/4 及其 tail 区间）+ 两个 same-checkpoint 控制 | 设计一次性提交 record_id 与深度后才拿到结果；同一回放内题目与生成记录不复用；reference 池不可访问 |
 | report | 四组图 + `report.md` | mock 数据或 partial 运行会在图和报告上加水印 |
 
@@ -81,6 +81,7 @@ Torch 上作业怎么写、资源怎么配、踩过哪些坑，整理在 [docs/T
 
 - `estimators.w_count`：Ŵ_count = 样本方差(d_i) − mean(v̂_i)，v̂_i = q̂(1−q̂)/(n_R−1) + p̂(1−p̂)/(n_B−1)。population W 的无偏估计，允许各题深度不同，结果不截断。
 - `estimators.w_fixed_panel`：固定题表版本（分母 m，修正 (1−1/m)·mean v̂），字段名全部以 `fixed_panel_` 开头。
+- `decomposition.decompose_w`：全方差公式 W = Σ_g π_g W_g（组内）+ Σ_g π_g(μ_g − μ)²（组间）。组间项减去 Σ_g π_g(1 − π_g) s²_g/m_g，去掉组均值抽样误差带来的正偏差，在组大小给定时无偏（测试里用精确枚举验证）；区间为题目层面的 bootstrap。
 - `estimators.pair_products`：U = A·B/2，A、B 为两个不重叠 rollout 半区上的对比估计。一个 pair 的成本是 4n 次生成。
 - `tail_bounds.tail_interval`：每个 scale 用 Clopper–Pearson（α/J），β_j(h)=min(1, 2exp(−n_j h²/2))，构造单调包络并逐段精确积分；只返回区间，不返回点估计。
 - 测试里用精确有理数枚举验证 E[Ŵ_count]=W 与 E[U]=W。
@@ -112,14 +113,14 @@ artifacts/
   physical_costs.json      # 物理调用、失败尝试、输出 token、墙钟时间；按 run 分账
   reference_summary.json
   replay_results.parquet, control_results.parquet, replay_consumption.parquet
-  figures/fig{1..4}_*.{png,pdf}
+  figures/fig{1..5}_*.{png,pdf}
   report.md
 ```
 
 ## 7. 测试
 
 ```bash
-python -m pytest -q        # 137 个测试，约 15 秒
+python -m pytest -q        # 141 个测试，约 15 秒
 ```
 
 覆盖 verifier 边界与注入、估计器手算表与精确枚举、预算与隔离、tail bound 边界与积分因子、resume 不重复生成/计分、失败请求不算答错、控制组两臂不共享生成记录。`tests/test_pipeline_smoke.py` 用仅限测试的 mock 后端在临时目录里把全部 CLI 阶段跑一遍；mock 需要环境变量 `RLVR_AUDIT_ALLOW_MOCK=1`，其输出带 `backend: mock` 标记，报告会打上醒目水印。

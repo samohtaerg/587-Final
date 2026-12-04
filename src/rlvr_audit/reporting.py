@@ -132,10 +132,63 @@ def fig_gain_heterogeneity(ref: dict, eps: float, out: Path, mock: bool, partial
     plt.close(fig)
 
 
+# ----------------------------------------------------------------------------- figure 5
+GROUP_COLORS = {3: "#1E4FA3", 4: RED}
+
+
+def fig_decomposition(dec: dict, ref: dict, eps: float, out: Path, mock: bool, partial: bool):
+    plt = _plt()
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(9.5, 3.6), gridspec_kw={"width_ratios": [1, 1.35]})
+    groups = dec["groups"]
+    for i, g in enumerate(groups):
+        c = GROUP_COLORS.get(g["group"], GRAY)
+        lo, hi = g["mean_gain_ci"] or (g["mean_gain"], g["mean_gain"])
+        a1.errorbar([i], [g["mean_gain"]], yerr=[[g["mean_gain"] - lo], [hi - g["mean_gain"]]], fmt="o", ms=7,
+                    color=c, capsize=4, lw=1.6)
+        a1.text(i + 0.08, g["mean_gain"], f"{g['mean_gain']:.3f}\nbase {g['base_accuracy']:.2f} -> "
+                f"RLVR {g['rlvr_accuracy']:.2f}\n{g['m']} questions", fontsize=7, va="center")
+    a1.set_xticks(range(len(groups)), [f"{g['group']} numbers" for g in groups])
+    a1.set_xlim(-0.5, len(groups) - 0.1)
+    a1.set_ylabel("mean gain (RLVR - base success rate)")
+    a1.set_title("Average gain by number count (approx. 95% CI)", fontsize=8.5)
+    items = [("total W", dec["w_total"], (ref.get("bootstrap_count") or {}), BLACK),
+             ("between\ngroups", dec["between"], dec["between_ci"], YELLOW),
+             ("within groups\n(weighted)", dec["within"], dec["within_ci"], GRAY)]
+    for g in groups:
+        items.append((f"within\n{g['group']} numbers", g["w_within"], g["w_within_ci"], GROUP_COLORS.get(g["group"], GRAY)))
+    for i, (lab, val, ci, col) in enumerate(items):
+        if isinstance(ci, dict):
+            ci = [ci.get("low"), ci.get("high")] if ci.get("low") is not None else None
+        if ci:
+            a2.errorbar([i], [val], yerr=[[val - ci[0]], [ci[1] - val]], fmt="o", ms=6, color=col, capsize=3, lw=1.4)
+        else:
+            a2.plot([i], [val], "o", color=col, ms=6)
+        a2.text(i + 0.1, val, f"{val:.4f}", fontsize=7, va="bottom")
+    a2.axhline(0, color="#555555", lw=0.6)
+    a2.set_xticks(range(len(items)), [x[0] for x in items], fontsize=7)
+    a2.set_xlim(-0.5, len(items) - 0.2)
+    a2.set_ylabel("variance scale")
+    share = dec.get("share_between")
+    sci = dec.get("share_between_ci")
+    a2.set_title(f"W = between + within; between share {share:.0%}"
+                 + (f" [{sci[0]:.0%}, {sci[1]:.0%}]" if sci else ""), fontsize=8.5)
+    _thresholds(a2, eps)
+    fig.suptitle(f"Where the heterogeneity comes from ({dec['pool']} pool, {dec['depth']} rollouts per model)",
+                 fontsize=9)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    _watermark(fig, mock, partial)
+    _save(fig, out)
+    plt.close(fig)
+
+
 # ----------------------------------------------------------------------------- figure 2
 def _point_rows(rep: pd.DataFrame) -> pd.DataFrame:
+    """One row per (bank, replay, design, budget). The control results hold two banks
+    (control_base, control_rlvr) with the same replay ids, so the bank is part of the key."""
     f = rep[(rep["feasible"] == True) & (rep["interval_method"] == "bootstrap_count_approx")]  # noqa: E712
-    return f.drop_duplicates(["replay_id", "design", "budget_requested"])
+    key = ["bank_label", "replay_id", "design", "budget_requested"] if "bank_label" in f else \
+        ["replay_id", "design", "budget_requested"]
+    return f.drop_duplicates(key)
 
 
 def fig_equal_budget(rep: pd.DataFrame, ref: dict, eps: float, out: Path, mock: bool, partial: bool):
@@ -311,6 +364,11 @@ def make_report(cfg: dict, paths: Paths, manifest: dict, log=print) -> None:
     if refsum:
         fig_gain_heterogeneity(refsum["reference"], eps, paths.figures / "fig1_gain_heterogeneity", mock, partial)
         figs.append("fig1_gain_heterogeneity")
+        dec_ref = (refsum.get("decomposition_by_n_numbers") or {}).get("reference") or {}
+        if dec_ref.get("valid"):
+            fig_decomposition(dec_ref, refsum["reference"], eps, paths.figures / "fig5_where_heterogeneity_comes_from",
+                              mock, partial)
+            figs.append("fig5_where_heterogeneity_comes_from")
     if rep is not None and refsum:
         fig_equal_budget(rep, refsum["reference"], eps, paths.figures / "fig2_equal_budget", mock, partial)
         fig_intervals(rep, eps, paths.figures / "fig3_intervals", mock, partial)
@@ -391,6 +449,38 @@ def make_report(cfg: dict, paths: Paths, manifest: dict, log=print) -> None:
             L.append(f"- audit bank, all {aud['n_questions']} questions x {aud['depth']} (descriptive): naive "
                      f"{_fmt(ae['naive_variance'], 5)}, correction {_fmt(ae['noise_correction'], 5)}, W_count "
                      f"{_fmt(ae['w_count_unclipped'], 5)}. Shallower depth means a larger correction.")
+
+    decs = (refsum or {}).get("decomposition_by_n_numbers") or {}
+    if decs:
+        L += ["", "## 4b. Where does the heterogeneity come from? (3 vs 4 numbers)", "",
+              "Law of total variance: W = between + within, with between = sum_g pi_g (mu_g - mu)^2 (corrected for "
+              "the sampling error of the group means) and within = sum_g pi_g W_g (each W_g noise-corrected). "
+              "Intervals are question-level bootstrap percentiles (approximate).", "",
+              "| pool | group | questions | base acc. | RLVR acc. | mean gain [CI] | within-group W [CI] |",
+              "|---|---|---:|---:|---:|---|---|"]
+
+        def fmt_ci(ci, nd=4):
+            return f"[{ci[0]:.{nd}f}, {ci[1]:.{nd}f}]" if ci else "n/a"
+
+        for name, dec in decs.items():
+            if not dec.get("valid"):
+                L.append(f"| {name} | (not enough questions per group: {dec.get('reason')}) | | | | | |")
+                continue
+            for g in dec["groups"]:
+                L.append(f"| {name} ({dec['depth']} rollouts) | {g['group']} numbers | {g['m']} | {g['base_accuracy']:.3f} | "
+                         f"{g['rlvr_accuracy']:.3f} | {g['mean_gain']:.3f} {fmt_ci(g['mean_gain_ci'], 3)} | "
+                         f"{g['w_within']:.4f} {fmt_ci(g['w_within_ci'])} |")
+        L += ["", "| pool | total W | between groups [CI] | within groups [CI] | between + within | between share [CI] |",
+              "|---|---:|---|---|---:|---|"]
+        for name, dec in decs.items():
+            if dec.get("valid"):
+                sci = dec["share_between_ci"]
+                L.append(f"| {name} | {dec['w_total']:.4f} | {dec['between']:.4f} {fmt_ci(dec['between_ci'])} | "
+                         f"{dec['within']:.4f} {fmt_ci(dec['within_ci'])} | {dec['sum_of_parts']:.4f} | "
+                         f"{dec['share_between']:.0%} " + (f"[{sci[0]:.0%}, {sci[1]:.0%}]" if sci else "") + " |")
+        L.append("\nThe number count is fixed by the generator before any model sees a question, so the between "
+                 "part is heterogeneity explained by a property of the question itself; the within part is what "
+                 "remains among questions of the same size.")
 
     if rep is not None and refsum:
         ref_w = refsum["reference"]["estimates"]["w_count_unclipped"]
