@@ -7,6 +7,9 @@
 - 据此在冻结前做了三处改动（两模型完全相同）：verifier v2、停止串、难度降到 3–4 个数 / target ≤ 100。
 - pilot 第 3 轮（3–4 个数，target ≤ 100，verifier v2）：RLVR 72/192（37.5%；3 个数 45%，4 个数 28%），base 1/192；截断 RLVR 4.2%、base 15.6%（base 的截断输出里没有一条写过正确答案）；平均输出 RLVR 1,453、base 758 token，预算够用。
 - RLVR 剩下的失败里有 56 条在别处写过正确式子，两类原因：行尾多一个随机词（`top_p=1.0` 采样所致），以及用 `\boxed{}` 代替 `FINAL:`。据此加了 `countdown-strict-v3`（默认）和备选 `countdown-boxed-v3`，冻结前用 `compare-verifiers` 比较后选定。
+- `compare-verifiers` 结果：RLVR 在 strict-v3 下 49.0%（3 个数 59.6%，4 个数 36.4%），boxed-v3 下 56.2%；base 0.5%。差距未到 10 个百分点，保留 strict-v3。
+- 提交方式改为 Torch 上的“采集链”：29 分钟、可进可抢占分区的 GPU 作业接力生成，完成后自动提交 CPU 分析作业（见 README 第 2 节）。用假的 `sbatch` 在本地完整测过链条：多节接力、断点续跑、换 GPU 型号的保护、完成后的分析。
+- 参照 empire-ai benchmark 补了卡死守卫（`timeout`，第 28 分钟硬停止）、GPU 利用率采样、缓存全部移到 scratch；经验整理成 `docs/TORCH_HPC_PLAYBOOK.md`。
 
 # 最初交付时的状态：implementation-only
 
@@ -22,7 +25,7 @@
 
 ## 已通过的检查
 
-- 76 个单元测试 / 端到端测试全部通过（现为 134 个）（Python 3.13，numpy 2.5，pandas 3.0，scipy 1.18，reasoning-gym 0.1.25）。
+- 76 个单元测试 / 端到端测试全部通过（现为 137 个）（Python 3.13，numpy 2.5，pandas 3.0，scipy 1.18，reasoning-gym 0.1.25）。
 - 用两个不同种子各生成 20,000 道 Countdown 题：每一道的生成器参考解都能在严格语法下复核为正确（2.3%–2.4% 需要把一元负号精确改写掉）。
 - 估计器无偏性：Ŵ_count（含各题深度不同的情形）与配对乘积 U 的期望，用精确有理数枚举逐项等于 W。
 - mock 后端下完整跑通两遍 `scripts/run_all.sh`（第一遍停在人工冻结点，第二遍到图和报告），并在默认规模（33,152 条记录）下跑通 replay：20 次回放约 6 秒，200 次预计约 1 分钟。

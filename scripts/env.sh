@@ -13,7 +13,13 @@ STORE="${SCRATCH:-$PROJECT_ROOT}"
 export VENV_DIR="${VENV_DIR:-$STORE/rlvr-audit-venv}"
 export HF_HOME="${HF_HOME:-$STORE/hf_cache}"
 export PIP_CACHE_DIR="${PIP_CACHE_DIR:-$STORE/pip_cache}"
-mkdir -p "$HF_HOME" "$PIP_CACHE_DIR" logs
+# Compilers and engines write thousands of small files under ~/.cache by default (vLLM compile cache,
+# Triton kernels, TorchInductor); the home inode quota is small, so everything goes to scratch.
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$STORE/xdg_cache}"
+export VLLM_CACHE_ROOT="${VLLM_CACHE_ROOT:-$STORE/vllm_cache}"
+export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-$STORE/triton_cache}"
+export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-$STORE/inductor_cache}"
+mkdir -p "$HF_HOME" "$PIP_CACHE_DIR" "$XDG_CACHE_HOME" "$VLLM_CACHE_ROOT" "$TRITON_CACHE_DIR" "$TORCHINDUCTOR_CACHE_DIR" logs
 if [ -f "$VENV_DIR/bin/activate" ]; then
   # shellcheck disable=SC1091
   source "$VENV_DIR/bin/activate"

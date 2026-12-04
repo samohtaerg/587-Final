@@ -76,7 +76,7 @@ engine:
   max_num_seqs: 256
   enable_prefix_caching: false
   max_prompt_tokens: 512
-  chunk_size: 512             # requests per durable write
+  chunk_size: 256             # requests per durable write (~2-3 min on one GPU; keeps 29-min jobs safe)
   max_retries: 2
 
 verifier:

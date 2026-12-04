@@ -32,6 +32,8 @@ from .tail_bounds import beta_bound, best_case_resolution
 from .verifier import SUPPORTED_VERSIONS
 
 EXIT_BUDGET = 3
+EXIT_TIME = 4        # this job's time budget is used up; more work remains (submit the next job)
+MIN_MINUTES_TO_START_MODEL = 5
 PILOT_POOLS = ("pilot", "pilot_r2", "pilot_r3")
 
 
@@ -615,10 +617,18 @@ def cmd_collect(args) -> int:
     witness = _witness_map(cfg, rows) if cfg["engine"]["backend"] == "mock" else None
     roles = [args.model] if args.model else ["base", "rlvr"]
     depth = int(cfg["pools"][pool]["depth_per_model"])
+    deadline = float(args.deadline_epoch) if args.deadline_epoch else None
+    import time as _time
     for role in roles:
         spec = {"role": role, **manifest["models"][role]}
-        st = collect(cfg, GenerationStore(paths.generations_file(pool, role)), ledger, f"formal/{pool}/{role}", pool,
-                     role, rows, depth, spec, lambda: make_backend(cfg, witness), log=_log)
+        store = GenerationStore(paths.generations_file(pool, role))
+        n_done = sum(1 for r in store.latest().values() if r.get("status") == "ok")
+        min_left = float(os.environ.get("RLVR_MIN_SECONDS_TO_START_MODEL", 60 * MIN_MINUTES_TO_START_MODEL))
+        if deadline is not None and n_done < depth * len(rows) and deadline - _time.time() < min_left:
+            _log(f"{pool}/{role}: less than {min_left:.0f} s left in this job; not loading the model")
+            return EXIT_TIME
+        st = collect(cfg, store, ledger, f"formal/{pool}/{role}", pool,
+                     role, rows, depth, spec, lambda: make_backend(cfg, witness), log=_log, deadline=deadline)
         manifest = read_json(paths.manifest)
         manifest["runs"].setdefault(f"{pool}/{role}", []).append(
             {"time": utc_now(), **{k: v for k, v in st.items() if k != "effective_params_example"},
@@ -628,6 +638,8 @@ def cmd_collect(args) -> int:
         if st["status"] == "budget_exhausted":
             _log("Physical cap reached. Report the completed scale; only a partial descriptive analysis is allowed.")
             return EXIT_BUDGET
+        if st["status"] == "time_budget":
+            return EXIT_TIME
     return 0
 
 
@@ -777,6 +789,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--pool", required=True, choices=["audit", "reference"])
     sp.add_argument("--model", choices=["base", "rlvr"], default=None)
     sp.add_argument("--resume", action="store_true", help="accepted for clarity; collection always resumes")
+    sp.add_argument("--deadline-epoch", type=float, default=None,
+                    help="start no new chunk after this time (epoch seconds); exit code 4 if work remains")
     add("score", cmd_score, "score all raw generations with the frozen verifier")
     sp = add("analyze-reference", cmd_analyze_reference, "estimates on the independent reference pool")
     sp.add_argument("--partial", action="store_true")

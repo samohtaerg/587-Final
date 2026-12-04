@@ -21,15 +21,28 @@ sbatch scripts/00_setup_env.sh        # 在计算节点上建环境（约 30–6
 
 ## 2. 一键运行（HPC）
 
-`scripts/` 下每个阶段一个 `.sh`，`run_all.sh` 串起全部阶段。所有脚本都要在项目根目录（`587-Final`）里运行或提交，日志写在 `logs/`。
+`scripts/` 下每个阶段一个 `.sh`，`run_all.sh` 是总控。所有脚本都在项目根目录（`587-Final`）里运行或提交，日志写在 `logs/`。
 
 ```bash
-sbatch scripts/run_all.sh                   # 第一次：preflight + pilot，然后停下等人工审阅
-# 阅读 artifacts/pilot/pilot_review.md（≥10 条真实输出）和 pilot_summary.json
-MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh   # 几秒钟，在登录节点运行即可
-sbatch scripts/run_all.sh                   # 第二次：collect → score → reference → replay/control → 图和报告
-squeue -u $USER                             # 看作业状态；tail -f logs/rlvr_all_<作业号>.out 看进度
+sbatch --constraint=h200 scripts/02_pilot.sh        # pilot（几分钟的 GPU）
+# 阅读 artifacts/pilot/<pool>_review.md；python -m rlvr_audit compare-verifiers ... 选 verifier
+MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh      # 登录节点，几秒钟
+bash scripts/run_all.sh h200                       # 登录节点运行，不要 sbatch；或 l40s
+squeue -u $USER                                    # 看作业；最新日志：ls -t logs/rlvr_collect_*.out | head -1
 ```
+
+`run_all.sh` 先在登录节点检查环境和冻结配置，然后提交一条“采集链”：
+
+- 每一节是一个 29 分钟的 GPU 作业（`04_collect.sh`），带 `--comment="preemption=yes;requeue=true"`。这样作业也能排进 Torch 的可抢占分区，可用的 GPU 多、排队短；Torch 不会在作业运行的前 30 分钟内抢占或取消它，所以 29 分钟的作业实际上不会被打断。
+- 每节生成到第 22 分钟就不再开新的一批（一批 256 条，约 2–3 分钟），干净退出，然后自己提交下一节，从断点继续。全部生成完后，最后一节自动提交一个只用 CPU 的作业（`05_analysis.sh`）：判分 → reference 分析 → 回放和对照 → 图和报告。
+- GPU 作业里只做生成：Torch 会自动取消 GPU 利用率低的作业（H200 低于 60%、L40S 低于 50%）。
+- 达到物理预算上限时，自动改做 partial（描述性）分析；某一节毫无进展或出错时，链条停下并在日志里说明，修好后再运行一次 `run_all.sh` 就从断点继续。
+- 全部正式生成必须用同一种 GPU：第一次运行时选的型号记在 `artifacts/collection_gpu_type.txt`，之后换型号会被拒绝（`FORCE_GPU_CHANGE=1` 可以强制）。
+- 作业被强行杀掉时，正在生成的那一批没写进记录；它的成本按上限（请求数 × `max_new_tokens`）记入账本，保证预算上限仍然成立。
+- 卡死守卫：每段在第 28 分钟一定结束（`timeout`）。每段每分钟记一次 GPU 利用率和显存到 `logs/gpu_util_<作业号>.csv`，结束时在日志里打印平均利用率和峰值显存。
+- vLLM、Triton、TorchInductor、XDG 缓存都放在 `$SCRATCH` 下（`scripts/env.sh`），避免 home 的文件数配额被撑爆。
+
+单独重跑某个分析阶段：`sbatch scripts/06_score.sh`、`07_analyze_reference.sh`、`08_replay.sh`、`09_report.sh`（都只用 CPU）。
 
 冻结这一步刻意保留为人工步骤：规范要求先抽查输出、确认 verifier 和截断规则，再冻结。
 
@@ -47,7 +60,9 @@ python -m rlvr_audit replay --config configs/frozen.yaml
 python -m rlvr_audit report --config configs/frozen.yaml
 ```
 
-退出码：0 正常；2 配置/冻结/数据完整性错误；3 达到物理预算上限（进度已保存，`run_all.sh` 会自动转入标记为 partial 的描述性分析）。
+退出码：0 正常；2 配置/冻结/数据完整性错误；3 达到物理预算上限（进度已保存，采集链会自动转入标记为 partial 的描述性分析）；4 本作业的时间用完、还有剩余工作（采集链会提交下一节）。
+
+Torch 上作业怎么写、资源怎么配、踩过哪些坑，整理在 [docs/TORCH_HPC_PLAYBOOK.md](docs/TORCH_HPC_PLAYBOOK.md)，以后的项目可以直接照用。
 
 ## 3. 阶段与纪律
 
@@ -56,7 +71,7 @@ python -m rlvr_audit report --config configs/frozen.yaml
 | preflight | GPU、依赖、Hub 可达性、模型 SHA、lineage（model card `base_model` 与 README 关键词）、tokenizer 文件 blob 是否一致、生成器版本与源码 hash、题目种子区间、预算、各预算下各设计的可行性、β 表、tail 区间分辨极限 | 不做任何推理 |
 | pilot | 24 题 × 8 次 × 2 模型；输出准确率、截断率、失败原因、长度分位数、吞吐、`max_new_tokens` 建议，写 `pilot_review.md` | 计入物理预算；最多一次题型难度调整（第 3 轮）；额外轮次使用新题 |
 | freeze | 写 `configs/frozen.yaml`（钉死模型/tokenizer SHA、stop token id、`max_new_tokens`、verifier 版本、生成器信息、预算投影）和 `artifacts/manifest.json`；此时才生成正式 audit/reference 题目 | 需要 `--reviewed`；pilot 投影超上限时需要 `--acknowledge-budget-risk`；不覆盖已有冻结文件 |
-| collect | 逐模型生成；原始输出先落盘（追加写 + fsync）再记账；按相同 request_id 和 seed 重试；失败记为缺失 | 校验 freeze hash、题目文件 hash、引擎版本一致；每块请求按最坏情况（全部写满 `max_new_tokens`）预留 token，因此上限不会被突破 |
+| collect | 逐模型生成；原始输出先落盘（追加写 + fsync）再记账；按相同 request_id 和 seed 重试；失败记为缺失；`--deadline-epoch` 到点后不再开新批（退出码 4） | 校验 freeze hash、题目文件 hash、引擎版本一致；每块请求按最坏情况（全部写满 `max_new_tokens`）预留 token，中途被杀的那批按上限记账，因此上限不会被突破 |
 | score | 版本化 verifier 判分，写 `scores_<version>.parquet` 与 `scores.parquet` | 不修改原始记录；失败请求的 `correct` 为空，从不记为答错 |
 | analyze-reference | reference 池全部生成：μ̂、naive、噪声修正、Ŵ_count、Ŵ_pair、题目级 bootstrap 区间、Hoeffding 区间；另给 audit 全库描述值 | 标注 approximate；不把参考点估计当真值 |
 | replay | 200 次受限访问回放（uniform n=4/8/16/32、multidepth 32/8/4 及其 tail 区间）+ 两个 same-checkpoint 控制 | 设计一次性提交 record_id 与深度后才拿到结果；同一回放内题目与生成记录不复用；reference 池不可访问 |
@@ -104,7 +119,7 @@ artifacts/
 ## 7. 测试
 
 ```bash
-python -m pytest -q        # 134 个测试，约 15 秒
+python -m pytest -q        # 137 个测试，约 15 秒
 ```
 
 覆盖 verifier 边界与注入、估计器手算表与精确枚举、预算与隔离、tail bound 边界与积分因子、resume 不重复生成/计分、失败请求不算答错、控制组两臂不共享生成记录。`tests/test_pipeline_smoke.py` 用仅限测试的 mock 后端在临时目录里把全部 CLI 阶段跑一遍；mock 需要环境变量 `RLVR_AUDIT_ALLOW_MOCK=1`，其输出带 `backend: mock` 标记，报告会打上醒目水印。

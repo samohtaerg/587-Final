@@ -279,6 +279,9 @@ class MockBackend(Backend):
         return {"mock": True, "seed": seed, **self.decode}
 
     def generate(self, requests: list[GenRequest]) -> list[GenResult]:
+        delay = float(os.environ.get("RLVR_AUDIT_MOCK_DELAY", "0"))  # lets tests exercise time budgets
+        if delay:
+            time.sleep(delay)
         out = []
         role = self.model_spec["role"]
         for r in requests:
@@ -348,9 +351,10 @@ def _record(cfg: dict, req: GenRequest, spec: dict, fp: dict, dhash: str, res: G
 
 def collect(cfg: dict, store: GenerationStore, ledger: CostLedger, run_key: str, pool: str, role: str,
             questions: list[dict], depth: int, model_spec: dict, backend_factory: Callable[[], Backend],
-            log: Callable[[str], None] = print) -> dict:
+            log: Callable[[str], None] = print, deadline: float | None = None) -> dict:
     """Generate every missing request for (pool, role). Returns a status dict; never
-    re-generates a request that already has a successful record."""
+    re-generates a request that already has a successful record. With `deadline` (epoch
+    seconds) no new chunk starts after that time (status 'time_budget')."""
     dhash = decode_config_hash(cfg)
     max_new = int(decode_config(cfg)["max_new_tokens"])
     reqs = build_requests(cfg, pool, role, questions, model_spec, depth)
@@ -372,6 +376,9 @@ def collect(cfg: dict, store: GenerationStore, ledger: CostLedger, run_key: str,
         ledger.mark_stop(run_key, "budget cap reached before start")
         status["status"] = "budget_exhausted"
         return status
+    if deadline is not None and time.time() > deadline:
+        status["status"] = "time_budget"
+        return status
 
     backend = backend_factory()
     backend.load(model_spec)
@@ -386,12 +393,17 @@ def collect(cfg: dict, store: GenerationStore, ledger: CostLedger, run_key: str,
     i = 0
     try:
         while i < len(pending):
+            if deadline is not None and time.time() > deadline:
+                status["status"] = "time_budget"
+                log(f"[{run_key}] time budget of this job used up; the next job continues from here")
+                break
             allow = ledger.allowance(min(chunk_size, len(pending) - i), max_new)
             if allow == 0:
                 ledger.mark_stop(run_key, "physical budget cap reached")
                 status["status"] = "budget_exhausted"
                 break
             chunk = pending[i:i + allow]
+            ledger.begin_chunk(run_key, len(chunk), max_new)  # charged at the upper bound if the job dies now
             t0 = time.time()
             records, calls, fails = [], 0, 0
             try:

@@ -74,6 +74,31 @@ class CostLedger:
             "by_run": {},
             "stops": [],
         }
+        # keys added later; older ledgers (e.g. from the pilot) get them with zero values
+        self.data["totals"].setdefault("interrupted_calls", 0)
+        self.data["totals"].setdefault("interrupted_output_tokens_upper_bound", 0)
+        self.data.setdefault("interruptions", [])
+        self.data.setdefault("in_flight", None)
+        self._settle_interrupted()
+
+    def _settle_interrupted(self) -> None:
+        """A chunk that was started but never recorded (job killed mid-chunk) is charged at its
+        upper bound: every request counts as a call and as max_new_tokens output tokens."""
+        fl = self.data.get("in_flight")
+        if not fl:
+            return
+        t = self.totals
+        t["physical_calls"] += int(fl["n_requests"])
+        t["interrupted_calls"] += int(fl["n_requests"])
+        t["interrupted_output_tokens_upper_bound"] += int(fl["n_requests"]) * int(fl["max_new_tokens"])
+        self.data["interruptions"].append({**fl, "settled": utc_now()})
+        self.data["in_flight"] = None
+        self.save()
+
+    def begin_chunk(self, run_key: str, n_requests: int, max_new_tokens: int) -> None:
+        self.data["in_flight"] = {"run": run_key, "n_requests": int(n_requests),
+                                  "max_new_tokens": int(max_new_tokens), "started": utc_now()}
+        self.save()
 
     @property
     def totals(self) -> dict:
@@ -83,7 +108,8 @@ class CostLedger:
         return max(0, self.max_generations - self.totals["physical_calls"])
 
     def remaining_output_tokens(self) -> int:
-        return max(0, self.max_output_tokens - self.totals["output_tokens"])
+        spent = self.totals["output_tokens"] + self.totals.get("interrupted_output_tokens_upper_bound", 0)
+        return max(0, self.max_output_tokens - spent)
 
     def allowance(self, wanted: int, max_new_tokens: int) -> int:
         """Largest number of new requests that cannot breach either cap even if every
@@ -108,6 +134,7 @@ class CostLedger:
         r["output_tokens"] += output_tokens
         r["input_tokens"] += input_tokens
         r["wall_time_s"] += wall_time_s
+        self.data["in_flight"] = None
         self.save()
 
     def mark_stop(self, run_key: str, reason: str) -> None:
