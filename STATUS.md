@@ -4,7 +4,9 @@
 
 - 集群（NYU Torch，NVIDIA L40S）上环境已装好：torch 2.14+cu130，vLLM 0.34.0，测试全部通过。
 - pilot 第 1 轮（4–6 个数，target 1–1000，verifier v1）：base 1/192、RLVR 0/192。原因有三：RLVR 把答案写成 `**FINAL:**`，被严格的 v1 判为缺失；base 常把题目抄一遍再自编新题、跑到长度上限；题目对两个模型都偏难。
-- 据此在冻结前做了三处改动（两模型完全相同）：verifier v2、停止串、难度降到 3–4 个数 / target ≤ 100。下一步是第 3 轮 pilot（24 道新题）。
+- 据此在冻结前做了三处改动（两模型完全相同）：verifier v2、停止串、难度降到 3–4 个数 / target ≤ 100。
+- pilot 第 3 轮（3–4 个数，target ≤ 100，verifier v2）：RLVR 72/192（37.5%；3 个数 45%，4 个数 28%），base 1/192；截断 RLVR 4.2%、base 15.6%（base 的截断输出里没有一条写过正确答案）；平均输出 RLVR 1,453、base 758 token，预算够用。
+- RLVR 剩下的失败里有 56 条在别处写过正确式子，两类原因：行尾多一个随机词（`top_p=1.0` 采样所致），以及用 `\boxed{}` 代替 `FINAL:`。据此加了 `countdown-strict-v3`（默认）和备选 `countdown-boxed-v3`，冻结前用 `compare-verifiers` 比较后选定。
 
 # 最初交付时的状态：implementation-only
 
@@ -20,7 +22,7 @@
 
 ## 已通过的检查
 
-- 76 个单元测试 / 端到端测试全部通过（现为 98 个）（Python 3.13，numpy 2.5，pandas 3.0，scipy 1.18，reasoning-gym 0.1.25）。
+- 76 个单元测试 / 端到端测试全部通过（现为 134 个）（Python 3.13，numpy 2.5，pandas 3.0，scipy 1.18，reasoning-gym 0.1.25）。
 - 用两个不同种子各生成 20,000 道 Countdown 题：每一道的生成器参考解都能在严格语法下复核为正确（2.3%–2.4% 需要把一元负号精确改写掉）。
 - 估计器无偏性：Ŵ_count（含各题深度不同的情形）与配对乘积 U 的期望，用精确有理数枚举逐项等于 W。
 - mock 后端下完整跑通两遍 `scripts/run_all.sh`（第一遍停在人工冻结点，第二遍到图和报告），并在默认规模（33,152 条记录）下跑通 replay：20 次回放约 6 秒，200 次预计约 1 分钟。

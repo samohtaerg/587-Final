@@ -74,7 +74,12 @@ python -m rlvr_audit report --config configs/frozen.yaml
 
 - 输入格式 `chatml_shared`：由本项目代码拼出同一个 ChatML 字符串（`<|im_start|>user … <|im_end|>\n<|im_start|>assistant\n`），两模型收到逐字节相同的输入；两侧 tokenizer 自带的 chat template 都不使用。可改为 `plain`。
 - 停止规则：`<|im_end|>`、`<|endoftext|>`、`<|im_start|>` 按各自 tokenizer 解析成 id，要求两侧 id 相同、且各自 EOS 在集合内；另有停止串 `\nUse each of the following numbers`（模型开始自编新题时停止，pilot 第 1 轮里 base 有 78/192 次这样跑到长度上限；输出开头原样抄题时不触发）。vLLM 用 `generation_config="vllm"`，Transformers 用全新的 `GenerationConfig`，两种后端都忽略模型仓库里的默认采样参数。`top_k=-1` 在 vLLM 中换成当前版本的“关闭”取值，在 Transformers 中换成 0。
-- Verifier `countdown-strict-v2`（默认）：只看最后一个非空行，大小写敏感的 `FINAL`；去掉这一行的展示性包装后再判：标签或整个表达式外的 Markdown 加粗/代码标记（`**FINAL:**`、反引号）、包住整个表达式的 `$…$`、`\(…\)`、`\[…\]`、`\boxed{…}`，`\times`/`\cdot`/`\div`/`\left`/`\right`，末尾句号，末尾的 `= 整数`（写出的数必须等于 target）。表达式本身的规则与 v1 相同：只接受整数、括号和二元 + − × ÷，不接受一元负号、浮点、`1_000`/十六进制，截断一律判错。v2 是在 pilot 第 1 轮之后、任何正式数据之前定的（RLVR 模型习惯写 `**FINAL:**`，严格的 v1 把它全判成缺失答案），对两个模型完全相同；`countdown-strict-v1` 仍保留在代码里，可以用它重判同一批原始输出。
+- Verifier（`verifier.version` 选择，代码里四个版本都保留，同一批原始输出可以用任一版本重判）：
+  - `countdown-strict-v1`：最后一个非空行必须原样是 `FINAL: 表达式`。
+  - `countdown-strict-v2`：去掉这一行的展示性包装再判：Markdown 加粗/代码标记（`**FINAL:**`、反引号）、包住整个表达式的 `$…$`、`\(…\)`、`\[…\]`、`\boxed{…}`，`\times`/`\cdot`/`\div`/`\left`/`\right`，末尾句号，末尾的 `= 整数`（写出的数必须等于 target）。
+  - `countdown-strict-v3`（默认，推荐）：v2 再加两条：数学定界符可以不成对；完整表达式后面跟一个不含数字和 `+ - * / ( ) =` 的词时忽略这个词（`top_p=1.0` 采样偶尔在行尾多抽一个随机词，如 `FINAL: 62 - 22 + 34 rubble`、`22振`；紧贴式子的尾巴必须以非 ASCII 字符开头，所以 `3j` 仍判非法）。
+  - `countdown-boxed-v3`：strict-v3 再加：最后一行没有 `FINAL` 时，接受结尾处（最后一行或结尾的 `\[ … \]` 块）的 `\boxed{表达式}`。这偏离了规范“最后一行必须是 FINAL”的要求，作为冻结前的备选。
+  - 所有版本：表达式本身只接受整数、括号和二元 + − × ÷，不接受一元负号、浮点、`1_000`/十六进制；截断一律判错。v2、v3 都是看了 pilot 输出后、在任何正式数据之前定的，两个模型完全相同，报告里要写明。冻结前用 `python -m rlvr_audit compare-verifiers --config configs/countdown_default.yaml --pool pilot_r3` 并排比较各版本在 pilot 上的结果（只读文件，不推理）。
 - 题目难度：3–4 个数（1–100），target 1–100。这是规范允许的唯一一次难度调整；pilot 第 1 轮用 4–6 个数、target 1–1000 时，按 v2 判分 base 2/192、RLVR 29/192，6 个数两个模型都接近 0。
 - 生成器：reasoning-gym 0.1.25 的 Countdown，题目 `idx` 的种子是 `dataset_seed + idx`。每个池占一个宽 10⁶ 的种子块（pilot 1，pilot_r2 2，pilot_r3 3，audit 10，reference 20），preflight 检查区间不重叠。约 2.3%–2.4% 的生成器参考解以一元负号开头（sympy 打印方式）；代码把它们精确改写为不含一元负号的等价式，并用严格 verifier 复核每一题都可解。
 - 请求 seed：`sha256(master_seed | pool | record_id | model_revision | rollout_index)`，与 Python 进程无关。
@@ -99,7 +104,7 @@ artifacts/
 ## 7. 测试
 
 ```bash
-python -m pytest -q        # 98 个测试，约 15 秒
+python -m pytest -q        # 134 个测试，约 15 秒
 ```
 
 覆盖 verifier 边界与注入、估计器手算表与精确枚举、预算与隔离、tail bound 边界与积分因子、resume 不重复生成/计分、失败请求不算答错、控制组两臂不共享生成记录。`tests/test_pipeline_smoke.py` 用仅限测试的 mock 后端在临时目录里把全部 CLI 阶段跑一遍；mock 需要环境变量 `RLVR_AUDIT_ALLOW_MOCK=1`，其输出带 `backend: mock` 标记，报告会打上醒目水印。

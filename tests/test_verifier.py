@@ -2,7 +2,7 @@ import pytest
 
 from rlvr_audit.verifier import check_generator_solution, rewrite_without_unary, verify
 
-V1, V2 = "countdown-strict-v1", "countdown-strict-v2"
+V1, V2, V3, VB = "countdown-strict-v1", "countdown-strict-v2", "countdown-strict-v3", "countdown-boxed-v3"
 
 NUMS = [25, 3, 7, 50]
 TARGET = 25 * 3 + 50 - 7  # 118
@@ -97,8 +97,9 @@ def test_format_errors(text, version):
     "**FINAL:** \\(25 \\times 3 + 50 - 7\\)", "FINAL: \\[ 25 \\cdot 3 + 50 - 7 \\]", "FINAL: \\boxed{25*3+50-7}",
     "FINAL: 25*3 + 50 - 7 = 118", "**FINAL:** `25*3 + 50 - 7` = 118.", "FINAL: \\left(25*3\\right) + 50 - 7",
 ])
-def test_v2_accepts_presentation_wrappers_that_v1_rejects(text):
-    assert v(text).correct == 1, v(text)
+@pytest.mark.parametrize("version", [V2, V3, VB])
+def test_v2_accepts_presentation_wrappers_that_v1_rejects(text, version):
+    assert v(text, version=version).correct == 1, v(text, version=version)
     assert v(text, version=V1).correct == 0
 
 
@@ -146,3 +147,31 @@ def test_generator_solutions_valid_on_real_generator():
         t = cfg["task"]
         assert t["min_numbers"] <= len(r["numbers"]) <= t["max_numbers"]
         assert t["min_target"] <= r["target"] <= t["max_target"]
+
+
+# Real outputs from pilot round 3 (numbers, target, text, expected under strict-v3, expected under boxed-v3)
+PILOT_R3 = [
+    ([34, 22, 62], 74, "**FINAL: (34 + 62) - 22振**", 1, 1),
+    ([34, 22, 62], 74, "**FINAL:** 34 + (62 - 22) Österreich", 1, 1),
+    ([34, 22, 62], 74, "**FINAL:** 62 - 22 + 34 = 74\nSo:\n**FINAL:** 62 - 22 + 34 rubble", 1, 1),
+    ([22, 49, 72], 45, "\\[\n(72 + 22) - 49 = 45\n\\]\n**FINAL:** \\((72 + 22) - 49", 1, 1),
+    ([34, 22, 62], 74, "So, the final answer is:\n\\[\n\\boxed{34 + 62 - 22}\n\\]", 0, 1),
+    ([34, 22, 62], 74, "\\[\n\\boxed{\\text{FINAL: } 62 - 22 + 34}\n\\]", 0, 1),
+    ([34, 22, 62], 74, "\\[\n\\boxed{62 - 22 + 34}\n\\]\nThis solution uses all three numbers.", 0, 0),
+    ([30, 60, 1, 51], 39, "\\[\n\\boxed{60 - (51 - 30)}\n\\]", 0, 0),   # leaves out the 1
+    ([34, 22, 62], 74, "**Final Expression:**\n\\[ (62 - 22) + 34 \\]", 0, 0),
+    ([64, 66, 92], 28, "FINAL: <expression>توزيعات", 0, 0),
+    ([31, 38, 78], 85, "FINAL: <expression> diminish", 0, 0),
+    ([22, 49, 72], 45, "Therefore\nFINAL: No solution found.", 0, 0),
+    ([34, 22, 62], 74, "FINAL: 62 - 22 + 34 is not 75", 0, 0),
+    ([34, 22, 62], 74, "FINAL: 62 - 22 + 34 (approximately)", 0, 0),
+    ([2, 3, 70], 78, "FINAL: 2**3 + 70 rubble", 0, 0),
+    ([3, 1], 4, "FINAL: 3j + 1", 0, 0),
+]
+
+
+@pytest.mark.parametrize("numbers,target,text,exp_v3,exp_boxed", PILOT_R3)
+def test_v3_family_on_pilot_round3_outputs(numbers, target, text, exp_v3, exp_boxed):
+    assert verify(text, numbers, target, False, version=V3).correct == exp_v3
+    assert verify(text, numbers, target, False, version=VB).correct == exp_boxed
+    assert verify(text, numbers, target, True, version=VB).correct == 0      # truncated always fails

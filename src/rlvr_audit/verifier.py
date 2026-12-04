@@ -13,7 +13,16 @@ countdown-strict-v2 (default; chosen from pilot round 1, before any formal data)
   period and a trailing ``= <integer>`` (a stated value must equal the target, otherwise
   the answer is wrong_value). The expression itself is judged exactly as in v1
   (e.g. ``2**3`` inside the expression is still an illegal power).
-Rules common to both versions:
+countdown-strict-v3 (chosen from pilot round 3, before any formal data): v2 plus
+  - a math delimiter may be unmatched (e.g. ``**FINAL:** \((72 + 22) - 49``);
+  - a complete expression followed by a trailing word that contains no digit and none of
+    ``+ - * / ( ) =`` is accepted without that word (sampling at top_p=1.0 occasionally
+    appends one random token, e.g. ``FINAL: 62 - 22 + 34 rubble``).
+countdown-boxed-v3: strict-v3 plus, when the last line has no FINAL label, an answer written as
+  ``\boxed{...}`` in the last line or in the display block (``\[ ... \]`` / ``$$ ... $$``) that
+  ends the output. This departs from the "FINAL on the last line" instruction and is offered
+  as an alternative to be chosen before freezing.
+Rules common to all versions:
   3. The expression is parsed with ``ast`` (never ``eval``). Allowed nodes: decimal
      integer literals, parentheses, binary + - * /. Unary minus is rejected unless
      ``allow_unary`` is set (it is not, in the frozen experiment).
@@ -31,8 +40,9 @@ from dataclasses import asdict, dataclass
 from fractions import Fraction
 from typing import Optional
 
-VERIFIER_VERSION = "countdown-strict-v2"
-SUPPORTED_VERSIONS = ("countdown-strict-v1", "countdown-strict-v2")
+VERIFIER_VERSION = "countdown-strict-v3"
+SUPPORTED_VERSIONS = ("countdown-strict-v1", "countdown-strict-v2", "countdown-strict-v3", "countdown-boxed-v3")
+_V3_FAMILY = ("countdown-strict-v3", "countdown-boxed-v3")
 MAX_EXPR_CHARS = 512
 
 FAILURE_REASONS = (
@@ -87,6 +97,40 @@ def _check_version(version: str) -> None:
         raise ValueError(f"unknown verifier version {version!r}; supported: {SUPPORTED_VERSIONS}")
 
 
+_EXPR_PREFIX_RE = re.compile(r"^[0-9+\-*/() \t]*")
+_JUNK_FORBIDDEN = set("+-*/()=")
+_TEXT_FINAL_RE = re.compile(r"\\text\{\s*FINAL\s*:?\s*\}|^\s*FINAL\s*:", re.S)
+
+
+def _final_region(text: str) -> str:
+    """Last non-empty line, or the whole display block if the last line closes one."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    last = lines[-1]
+    if last in ("\\]", "$$"):
+        opener = "\\[" if last == "\\]" else "$$"
+        for j in range(len(lines) - 2, max(-1, len(lines) - 10), -1):
+            if lines[j].startswith(opener):
+                return " ".join(lines[j:])
+    return last
+
+
+def _last_boxed(region: str) -> Optional[str]:
+    i = region.rfind("\\boxed{")
+    if i < 0:
+        return None
+    depth, start = 0, i + len("\\boxed{")
+    for k in range(start, len(region)):
+        if region[k] == "{":
+            depth += 1
+        elif region[k] == "}":
+            if depth == 0:
+                return _TEXT_FINAL_RE.sub("", region[start:k]).strip()
+            depth -= 1
+    return None
+
+
 def extract_final(text: str, version: str = VERIFIER_VERSION) -> tuple[Optional[str], Optional[str]]:
     """Return (expression, None) or (None, failure_reason)."""
     _check_version(version)
@@ -94,12 +138,16 @@ def extract_final(text: str, version: str = VERIFIER_VERSION) -> tuple[Optional[
     if line is None:
         return None, "missing_final"
     m = (_FINAL_RE if version == "countdown-strict-v1" else _FINAL_RE_V2).match(line)
-    if m is None:
-        return None, "missing_final"
-    return m.group(1), None
+    if m is not None:
+        return m.group(1), None
+    if version == "countdown-boxed-v3":
+        boxed = _last_boxed(_final_region(text))
+        if boxed is not None:
+            return boxed, None
+    return None, "missing_final"
 
 
-def _strip_wrappers_v2(expr: str) -> tuple[str, list[int]]:
+def _strip_wrappers_v2(expr: str, unmatched_delims: bool = False) -> tuple[str, list[int]]:
     """Remove presentation wrappers; return the bare expression and any stated '= n' values."""
     claims: list[int] = []
     for src, dst in _LATEX_OPS:
@@ -109,7 +157,14 @@ def _strip_wrappers_v2(expr: str) -> tuple[str, list[int]]:
         expr = expr.strip().strip("*_`").strip()
         expr = expr.rstrip(".").strip()
         for a, b in _MATH_DELIMS:
-            if len(expr) >= len(a) + len(b) and expr.startswith(a) and expr.endswith(b):
+            if unmatched_delims:
+                if expr.startswith(a):
+                    expr = expr[len(a):]
+                    break
+                if expr.endswith(b):
+                    expr = expr[:len(expr) - len(b)]
+                    break
+            elif len(expr) >= len(a) + len(b) and expr.startswith(a) and expr.endswith(b):
                 expr = expr[len(a):len(expr) - len(b)]
                 break
         m = _BOXED_RE.match(expr)
@@ -128,9 +183,30 @@ def _normalize(expr: str, version: str) -> tuple[str, list[int]]:
     for src, dst in _UNICODE_OPS.items():
         expr = expr.replace(src, dst)
     claims: list[int] = []
-    if version != "countdown-strict-v1":
+    if version == "countdown-strict-v2":
         expr, claims = _strip_wrappers_v2(expr)
+    elif version in _V3_FAMILY:
+        expr, claims = _strip_wrappers_v2(expr, unmatched_delims=True)
+        trimmed = _drop_trailing_word(expr)
+        if trimmed != expr:
+            expr, more = _strip_wrappers_v2(trimmed, unmatched_delims=True)
+            claims += more
     return expr.strip(), claims
+
+
+def _drop_trailing_word(expr: str) -> str:
+    """'62 - 22 + 34 rubble' -> '62 - 22 + 34'. The dropped part may not contain a digit or any
+    of + - * / ( ) =, and the kept part must contain a digit. A part glued to the expression
+    without a space must start with a non-ASCII character ('22振' yes; '3j', '(25).real' no)."""
+    prefix = _EXPR_PREFIX_RE.match(expr).group(0)
+    rest = expr[len(prefix):]
+    if not rest.strip() or not any(ch.isdigit() for ch in prefix):
+        return expr
+    if not prefix[-1:].isspace() and rest[0].isascii():
+        return expr
+    if any(ch.isdigit() for ch in rest) or (set(rest) & _JUNK_FORBIDDEN):
+        return expr
+    return prefix.strip()
 
 
 def normalize_expression(expr: str, version: str = VERIFIER_VERSION) -> str:

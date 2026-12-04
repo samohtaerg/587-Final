@@ -80,7 +80,11 @@ engine:
   max_retries: 2
 
 verifier:
-  version: countdown-strict-v2   # v1 kept in code for re-scoring
+  # countdown-strict-v3: FINAL on the last line required (spec rule) + presentation wrappers,
+  #   unmatched delimiters and one trailing junk word tolerated. Recommended.
+  # countdown-boxed-v3: additionally accepts a closing \boxed{...} answer without FINAL.
+  # Compare on pilot data with:  python -m rlvr_audit compare-verifiers --config ... --pool pilot_r3
+  version: countdown-strict-v3
   allow_unary_minus: false
 
 pools:

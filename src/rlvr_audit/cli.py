@@ -714,6 +714,40 @@ def cmd_report(args) -> int:
     return 0
 
 
+# ============================================================================ compare verifiers (pilot only)
+def cmd_compare_verifiers(args) -> int:
+    """Re-score one pilot round's raw outputs with every verifier version, side by side.
+    Reads files only; no inference. Meant for choosing the verifier BEFORE the freeze."""
+    from .verifier import verify
+    cfg = load_config(args.config)
+    paths = Paths(cfg)
+    pool = args.pool
+    if pool not in PILOT_POOLS:
+        raise ConfigError("compare-verifiers is for pilot rounds only (choose before freezing)")
+    qs = {q["record_id"]: q for q in Q.load_pool(paths.questions_pool(pool))}
+    allow_unary = bool(cfg["verifier"].get("allow_unary_minus", False))
+    rows = []
+    for role in ("base", "rlvr"):
+        for rec in GenerationStore(paths.generations_file(pool, role)).latest().values():
+            if rec["status"] != "ok":
+                continue
+            q = qs[rec["record_id"]]
+            for ver in SUPPORTED_VERSIONS:
+                r = verify(rec["raw_output"], q["numbers"], q["target"], bool(rec["truncated"]), allow_unary, version=ver)
+                rows.append({"role": role, "version": ver, "n_numbers": len(q["numbers"]), "correct": r.correct,
+                             "reason": r.failure_reason or "correct"})
+    df = pd.DataFrame(rows)
+    _log(f"pool {pool}: accuracy by verifier version (config currently uses {cfg['verifier']['version']})\n")
+    acc = df.pivot_table(index="version", columns="role", values="correct", aggfunc="mean").reindex(SUPPORTED_VERSIONS)
+    _log(acc.round(3).to_string())
+    _log("\naccuracy by number count:")
+    _log(df.pivot_table(index="version", columns=["role", "n_numbers"], values="correct", aggfunc="mean")
+         .reindex(SUPPORTED_VERSIONS).round(3).to_string())
+    _log("\nfailure reasons:")
+    _log(df.groupby(["role", "version"])["reason"].value_counts().unstack(fill_value=0).to_string())
+    return 0
+
+
 # ============================================================================ main
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rlvr_audit", description=__doc__)
@@ -750,6 +784,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--partial", action="store_true")
     sp.add_argument("--repeats", type=int, default=None, help="override replay.repeats (e.g. for a quick look)")
     add("report", cmd_report, "figures and report.md")
+    sp = add("compare-verifiers", cmd_compare_verifiers, "re-score a pilot round with every verifier version (no inference)")
+    sp.add_argument("--pool", default="pilot_r3", choices=list(PILOT_POOLS))
     return p
 
 
