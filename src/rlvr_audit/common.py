@@ -233,5 +233,17 @@ class Paths:
         return self.root / "control_results.parquet"
 
     @property
+    def failure_modes(self) -> Path:
+        return self.root / "failure_modes.json"
+
+    @property
+    def failure_modes_md(self) -> Path:
+        return self.root / "failure_modes.md"
+
+    @property
+    def failure_examples_md(self) -> Path:
+        return self.root / "failure_examples.md"
+
+    @property
     def report(self) -> Path:
         return self.root / "report.md"

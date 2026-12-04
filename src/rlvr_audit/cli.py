@@ -737,6 +737,42 @@ def cmd_replay(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_failure_modes(args) -> int:
+    """Why each model fails: outcome shares, question dependence, answers found elsewhere in
+    the text, and W split by the operators in the generator's solution. No inference."""
+    from .failure_modes import FORMAL_POOLS, ROLES, analyze_failure_modes, render_examples, render_markdown
+    cfg, paths, _ = _load_frozen(args)
+    scores = pd.read_parquet(paths.scores)
+    questions, raw = {}, {}
+    for pool in FORMAL_POOLS:
+        qp = paths.questions_pool(pool)
+        if not qp.exists():
+            continue
+        questions[pool] = Q.load_pool(qp)
+        for role in ROLES:
+            for rid, rec in GenerationStore(paths.generations_file(pool, role)).latest().items():
+                if rec.get("status") == "ok":
+                    raw[rid] = rec.get("raw_output") or ""
+    _log(f"failure modes: {len(raw)} raw outputs from pools {sorted(questions)}")
+    res, examples = analyze_failure_modes(
+        scores, questions, raw, allow_unary=bool(cfg["verifier"].get("allow_unary_minus", False)),
+        replicates=int(cfg["replay"]["bootstrap_replicates"]), alpha=float(cfg["experiment"]["alpha"]),
+        seed=int(cfg["experiment"]["master_seed"]) + 7)
+    write_json(paths.failure_modes, {"time": utc_now(), "verifier_version": cfg["verifier"]["version"],
+                                     "max_new_tokens": decode_config(cfg)["max_new_tokens"], "pools": res})
+    paths.failure_modes_md.write_text("\n".join(render_markdown(res, heading="# Failure modes")) + "\n",
+                                      encoding="utf-8")
+    paths.failure_examples_md.write_text("\n".join(render_examples(examples)) + "\n", encoding="utf-8")
+    for pool, r in res.items():
+        for row in r["outcomes"]:
+            if row["role"] == "rlvr":
+                s = row["shares"]
+                _log(f"  {pool} rlvr {row['n_numbers']}: correct {s['correct']:.3f} truncated {s['truncated']:.3f} "
+                     f"form {s['form']:.3f} rules {s['rules']:.3f} wrong_value {s['wrong_value']:.3f}")
+    _log(f"wrote {paths.failure_modes_md} and {paths.failure_examples_md}")
+    return 0
+
+
 def cmd_report(args) -> int:
     from .reporting import make_report
     cfg, paths, manifest = _load_frozen(args)
@@ -815,6 +851,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("replay", cmd_replay, "budgeted replays + same-checkpoint control on the audit bank")
     sp.add_argument("--partial", action="store_true")
     sp.add_argument("--repeats", type=int, default=None, help="override replay.repeats (e.g. for a quick look)")
+    add("failure-modes", cmd_failure_modes, "why each model fails (reads scores and raw outputs; no inference)")
     add("report", cmd_report, "figures and report.md")
     sp = add("compare-verifiers", cmd_compare_verifiers, "re-score a pilot round with every verifier version (no inference)")
     sp.add_argument("--pool", default="pilot_r3", choices=list(PILOT_POOLS))

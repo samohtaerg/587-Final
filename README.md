@@ -44,6 +44,8 @@ squeue -u $USER                                    # 看作业；最新日志：
 
 单独重跑某个分析阶段：`sbatch scripts/06_score.sh`、`07_analyze_reference.sh`、`08_replay.sh`、`09_report.sh`（都只用 CPU）。
 
+正式数据跑完之后补做失败原因分析：`sbatch scripts/10_failure_modes.sh`（只用 CPU，约几分钟）。结果在 `artifacts/failure_modes.md`、`artifacts/failure_examples.md`，并写进报告第 4c 节。新的完整流程（`05_analysis.sh`）已经包含这一步。
+
 冻结这一步刻意保留为人工步骤：规范要求先抽查输出、确认 verifier 和截断规则，再冻结。
 
 各阶段对应的 CLI：
@@ -75,6 +77,7 @@ Torch 上作业怎么写、资源怎么配、踩过哪些坑，整理在 [docs/T
 | score | 版本化 verifier 判分，写 `scores_<version>.parquet` 与 `scores.parquet` | 不修改原始记录；失败请求的 `correct` 为空，从不记为答错 |
 | analyze-reference | reference 池全部生成：μ̂、naive、噪声修正、Ŵ_count、Ŵ_pair、题目级 bootstrap 区间、Hoeffding 区间；另给 audit 全库描述值；按“3 个数 / 4 个数”把 W 拆成组间与组内两部分（`decomposition.py`） | 标注 approximate；不把参考点估计当真值 |
 | replay | 200 次受限访问回放（uniform n=4/8/16/32、multidepth 32/8/4 及其 tail 区间）+ 两个 same-checkpoint 控制 | 设计一次性提交 record_id 与深度后才拿到结果；同一回放内题目与生成记录不复用；reference 池不可访问 |
+| failure-modes | 每个模型的失败原因占比（截断 / 格式 / 违规 / 值错）、每种结果对题目的依赖程度（ICC）、失败输出里是否在别处写过正确式子、按“数字个数 × 生成器参考解用到的运算”拆分 W（`failure_modes.py`） | 只读判分结果和原始输出，不做推理 |
 | report | 四组图 + `report.md` | mock 数据或 partial 运行会在图和报告上加水印 |
 
 ## 4. 估计对象（与代码对应）
@@ -82,6 +85,7 @@ Torch 上作业怎么写、资源怎么配、踩过哪些坑，整理在 [docs/T
 - `estimators.w_count`：Ŵ_count = 样本方差(d_i) − mean(v̂_i)，v̂_i = q̂(1−q̂)/(n_R−1) + p̂(1−p̂)/(n_B−1)。population W 的无偏估计，允许各题深度不同，结果不截断。
 - `estimators.w_fixed_panel`：固定题表版本（分母 m，修正 (1−1/m)·mean v̂），字段名全部以 `fixed_panel_` 开头。
 - `decomposition.decompose_w`：全方差公式 W = Σ_g π_g W_g（组内）+ Σ_g π_g(μ_g − μ)²（组间）。组间项减去 Σ_g π_g(1 − π_g) s²_g/m_g，去掉组均值抽样误差带来的正偏差，在组大小给定时无偏（测试里用精确枚举验证）；区间为题目层面的 bootstrap。
+- `failure_modes.question_dependence`：某种结果（如“截断”）在第 i 题上的发生率 r_i；单次 rollout 的指示变量方差为 E[r](1−E[r])，其中由题目解释的部分为 τ² = Var(r_i)，ICC = τ²/(E[r](1−E[r]))。τ² 用 样本方差(r̂_i) − mean(r̂_i(1−r̂_i)/(n_i−1)) 无偏估计（测试里用精确枚举验证），分母用 r̄(1−r̄) + 样本方差(r̂_i)/m 无偏估计；ICC 取两者之比，区间为题目层面的 bootstrap。
 - `estimators.pair_products`：U = A·B/2，A、B 为两个不重叠 rollout 半区上的对比估计。一个 pair 的成本是 4n 次生成。
 - `tail_bounds.tail_interval`：每个 scale 用 Clopper–Pearson（α/J），β_j(h)=min(1, 2exp(−n_j h²/2))，构造单调包络并逐段精确积分；只返回区间，不返回点估计。
 - 测试里用精确有理数枚举验证 E[Ŵ_count]=W 与 E[U]=W。

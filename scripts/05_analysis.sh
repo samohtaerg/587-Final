@@ -8,7 +8,7 @@
 #SBATCH --open-mode=append
 #SBATCH --output=logs/%x_%j.out
 #
-# CPU-only: score -> reference analysis -> replay + controls -> figures and report.
+# CPU-only: score -> reference analysis -> replay + controls -> failure modes -> figures and report.
 # Submitted automatically by the last collection link. By hand:  sbatch scripts/05_analysis.sh
 # PARTIAL=1 forces the descriptive mode; by default it is chosen from the cost ledger
 # (partial if collection stopped at the physical budget cap).
@@ -36,5 +36,6 @@ if [ "$PARTIAL" = "1" ]; then
 else
   $RUN replay --config "$FROZEN_CONFIG"
 fi
+echo "== $(date '+%F %T') failure modes";      $RUN failure-modes --config "$FROZEN_CONFIG" || echo "failure modes skipped"
 echo "== $(date '+%F %T') report";             $RUN report --config "$FROZEN_CONFIG"
 echo "== done: artifacts/report.md and artifacts/figures/"

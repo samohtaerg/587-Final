@@ -79,9 +79,23 @@ def test_full_pipeline_with_mock_backend(smoke):
     assert set(ctrl["bank_label"].dropna()) == {"control_base", "control_rlvr"}
     assert not ctrl["design"].isin(["uniform_n32", "multidepth"]).any()
 
+    assert main(["failure-modes", "--config", frozen]) == 0
+    fm = json.loads((art / "failure_modes.json").read_text())
+    assert set(fm["pools"]) == {"reference", "audit"}
+    for pool in fm["pools"].values():
+        for row in pool["outcomes"]:
+            assert abs(sum(row["shares"].values()) - 1) < 1e-9
+    # mock failures 'FINAL: <witness> + 0' contain the witness only as an operand of a longer
+    # expression, which does not count as a correct expression elsewhere
+    aud_found = [r for r in fm["pools"]["audit"]["found_elsewhere"] if r["n_numbers"] == "all"]
+    assert all(r["by_failure_group"]["rules"]["found_share"] == 0 for r in aud_found)
+    assert all(r["by_failure_group"]["rules"]["failures"] > 0 for r in aud_found)
+    assert (art / "failure_modes.md").exists() and (art / "failure_examples.md").exists()
+
     assert main(["report", "--config", frozen]) == 0
     report = (art / "report.md").read_text()
     assert "MOCK BACKEND" in report
+    assert "## 4c. Why does each model fail?" in report
     for bank in ("control_base", "control_rlvr"):       # both control banks appear with their replays
         assert f"| {bank} | uniform_n4 |" in report
     assert "## 4b. Where does the heterogeneity come from?" in report

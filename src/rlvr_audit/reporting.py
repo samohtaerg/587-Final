@@ -482,6 +482,12 @@ def make_report(cfg: dict, paths: Paths, manifest: dict, log=print) -> None:
                  "part is heterogeneity explained by a property of the question itself; the within part is what "
                  "remains among questions of the same size.")
 
+    fm = read_json(paths.failure_modes)
+    if fm and fm.get("pools"):
+        from .failure_modes import render_markdown
+        L += [""] + render_markdown(fm["pools"])
+        L.append(f"Details: `{paths.failure_modes_md.name}`; example outputs: `{paths.failure_examples_md.name}`.")
+
     if rep is not None and refsum:
         ref_w = refsum["reference"]["estimates"]["w_count_unclipped"]
         bc = refsum["reference"].get("bootstrap_count") or {}
