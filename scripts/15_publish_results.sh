@@ -24,9 +24,15 @@ $RUN export-results --out-dir results "${ARGS[@]}"
 TO_ADD=(results)
 for f in configs/frozen.yaml configs/frozen_deepscaler.yaml; do [ -f "$f" ] && TO_ADD+=("$f"); done
 git add "${TO_ADD[@]}"
-if git diff --cached --quiet; then
-  echo "== results/ already up to date on GitHub; nothing to push"
-  exit 0
+if ! git diff --cached --quiet; then
+  git commit -q -m "Results of the formal runs (no raw outputs)"
 fi
-git commit -q -m "Results of the formal runs (no raw outputs)" && git push && \
+# push whatever is ahead of GitHub (also a commit left over from an earlier failed push)
+if [ -n "$(git log --oneline @{u}..HEAD 2>/dev/null)" ]; then
+  git push || { echo "ERROR: push refused. A 403 means the stored GitHub token cannot write to this repository:" >&2
+                echo "  sed -i '/github\.com/d' ~/.git-credentials   then run this script again and paste a token" >&2
+                echo "  with Contents: Read and write on 587-Final." >&2; exit 2; }
   echo "== pushed. On the laptop: cd \"C:\\Users\\samoh\\Desktop\\CSE587 Final Project\\rlvr-audit\"; git pull"
+else
+  echo "== results/ already up to date on GitHub; nothing to push"
+fi
