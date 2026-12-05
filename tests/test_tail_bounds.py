@@ -75,7 +75,7 @@ def test_true_tail_lies_inside_envelope_when_cp_covers():
     T_vals = np.array([-0.6, -0.1, 0.0, 0.3, 0.9])
     probs = np.array([0.1, 0.2, 0.3, 0.25, 0.15])
     W_true = 0.5 * float(np.sum(probs * T_vals ** 2))
-    thresholds, depths = [0.10, 0.20, 0.40], [32, 8, 4]
+    thresholds = [0.10, 0.20, 0.40]
     grid = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.0]
     # an envelope built from A(a) itself (beta-free limit) brackets W; with beta added it stays valid
     cp = []

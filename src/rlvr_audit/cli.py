@@ -1,9 +1,13 @@
-"""Command-line entry point: preflight -> pilot -> freeze -> collect -> score ->
-analyze-reference -> replay -> report.  `preflight` never runs inference."""
+"""Command-line entry point.
+
+Main path:   preflight -> pilot -> freeze -> collect -> score -> analyze-reference -> replay
+             -> failure-modes -> report
+Diagnostics: compare-verifiers, pilot-diagnose (before the freeze), collect-status
+Handoff:     handoff (code at git HEAD + both experiments' results in one zip)
+`preflight` never runs inference."""
 from __future__ import annotations
 
 import argparse
-import copy
 import importlib.metadata
 import json
 import math
@@ -915,6 +919,43 @@ def cmd_pilot_diagnose(args) -> int:
     return 0
 
 
+def cmd_handoff(args) -> int:
+    """One zip with the code at git HEAD and every listed experiment's results (no raw outputs)."""
+    from .handoff import build_handoff
+    exps = {}
+    for item in args.experiment:
+        label, _, path = item.partition("=")
+        if not label or not path:
+            raise ConfigError(f"--experiment wants LABEL=FROZEN_CONFIG, got {item!r}")
+        exps[label] = Path(path)
+    root = Path(args.project_root) if args.project_root else Path.cwd()
+    s = build_handoff(root, exps, Path(args.out), include_logs=args.with_logs)
+    _log(f"handoff -> {s['zip']} ({s['zip_bytes'] / 1e6:.1f} MB, {s['members']} files); code: {s['code']['source']} "
+         f"{s['code']['git_commit']}, uncommitted changes: {s['code']['uncommitted_changes']}")
+    for label, e in s["experiments"].items():
+        _log(f"  {label}: {e['result_files']} result files ({e['result_bytes'] / 1e6:.1f} MB), "
+             f"{e['raw_files_listed']} raw files listed with sha256")
+    if s["code"]["uncommitted_changes"]:
+        _log("WARNING: the working tree has uncommitted changes; the zip holds the code at HEAD")
+    return 0
+
+
+def cmd_export_results(args) -> int:
+    """Write each experiment's results (no raw outputs) to a folder, e.g. results/ in the repository."""
+    from .handoff import export_results
+    exps = {}
+    for item in args.experiment:
+        label, _, path = item.partition("=")
+        if not label or not path:
+            raise ConfigError(f"--experiment wants LABEL=FROZEN_CONFIG, got {item!r}")
+        exps[label] = Path(path)
+    root = Path(args.project_root) if args.project_root else Path.cwd()
+    for label, e in export_results(root, exps, Path(args.out_dir)).items():
+        _log(f"{label}: {e['result_files']} result files ({e['result_bytes'] / 1e6:.1f} MB) -> "
+             f"{Path(args.out_dir) / label}; {e['raw_files_listed']} raw files listed in RAW_DATA.tsv")
+    return 0
+
+
 def cmd_report(args) -> int:
     from .reporting import make_report
     cfg, paths, manifest = _load_frozen(args)
@@ -999,6 +1040,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--repeats", type=int, default=None, help="override replay.repeats (e.g. for a quick look)")
     add("failure-modes", cmd_failure_modes, "why each model fails (reads scores and raw outputs; no inference)")
     add("report", cmd_report, "figures and report.md")
+    sp = sub.add_parser("handoff", help="one zip: code at git HEAD + results of the listed experiments")
+    sp.add_argument("--out", required=True)
+    sp.add_argument("--experiment", action="append", required=True, metavar="LABEL=FROZEN_CONFIG")
+    sp.add_argument("--project-root", default=None)
+    sp.add_argument("--with-logs", action="store_true", help="also pack the logs/ folder (Slurm job logs)")
+    sp.set_defaults(fn=cmd_handoff)
+    sp = sub.add_parser("export-results", help="write the experiments' results (no raw outputs) to a folder")
+    sp.add_argument("--out-dir", required=True)
+    sp.add_argument("--experiment", action="append", required=True, metavar="LABEL=FROZEN_CONFIG")
+    sp.add_argument("--project-root", default=None)
+    sp.set_defaults(fn=cmd_export_results)
     sp = add("pilot-diagnose", cmd_pilot_diagnose, "why pilot outputs fail (before the freeze; no inference)")
     sp.add_argument("--pool", default="pilot", choices=list(PILOT_POOLS))
     sp = add("compare-verifiers", cmd_compare_verifiers, "re-score a pilot round with every verifier version (no inference)")

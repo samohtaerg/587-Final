@@ -2,7 +2,7 @@
 
 研究问题：在 Countdown 这个 task 内，GRPO 模型相对 base 模型的单题成功率改善 Δ(X)=q(X)−p(X) 在题与题之间差多少（W = Var Δ(X)）；在有限生成预算下，把预算分给更多题目还是更多重复，如何影响对 W 的估计。
 
-当前交付状态见 [STATUS.md](STATUS.md)：代码、测试和执行命令已完成，真实推理尚未运行。
+**交接说明（结果、文件清单、复现步骤）：[docs/HANDOFF.md](docs/HANDOFF.md)。** 两个实验都已在 NYU Torch 上跑完：实验 1 是 Qwen3-4B-Base 对其 GRPO 模型，实验 2 是 DeepSeek-R1-Distill-Qwen-1.5B 对 DeepScaleR-1.5B-Preview。在集群上运行 `bash scripts/15_publish_results.sh`，会把两个实验的结果（不含原始输出）提交到仓库的 `results/` 并推送到 GitHub，本地 `git pull` 就能拿到；`bash scripts/14_handoff.sh` 则在集群上把代码和结果打成一个 zip。进展日志见 [STATUS.md](STATUS.md)。
 
 ## 1. 安装（在集群上，只做一次）
 

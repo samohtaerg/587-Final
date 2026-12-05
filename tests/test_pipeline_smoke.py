@@ -3,7 +3,6 @@
 It checks wiring (freeze hash, resume, scoring, replay isolation, report stamping); its
 numbers mean nothing and it never writes into the project's artifacts/ folder."""
 import json
-import os
 from pathlib import Path
 
 import pandas as pd

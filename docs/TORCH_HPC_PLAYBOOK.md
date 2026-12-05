@@ -36,6 +36,7 @@ srun --jobid=<jobid> --overlap nvidia-smi
 - [ ] 环境：在登录节点上 `import` 一遍关键包，免得排队排完才发现缺包。
 - [ ] GPU 作业：只做 GPU 的活，29 分钟以内，带 `preemption=yes`。
 - [ ] 卡型：一个实验只用一种 GPU。
+- [ ] 并行：同一份工作拆成几条互不写同一个文件的线；最后跑完的那条线负责提交下游作业，用锁保证只提交一次。
 
 ---
 
@@ -206,6 +207,11 @@ H200 141 GB × 0.9 − 约 10 GB ≈ 117 GB →  约 79 万 token  →  约 500 
 | 在作业里 `sbatch` 出现奇怪的错误 | 当前作业的 `SLURM_*` 变量漏进新作业 | `submit_clean`（3.4） |
 | home 配额满了 | venv、HF、pip、vLLM/Triton 缓存写在 home | 第 2 节第 3 条 |
 | 有被低利用率取消的风险 | GPU 作业里在跑 CPU 分析，或者在 `sleep` | 3.5 |
+| 一半作业 `PENDING (QOSMaxGRESPerUser)` | QoS 限制每人同时占用的 GPU 数（实验 2 时我们看到 H200 同时只能跑 2 张） | 不用处理，有卡空出来就自动开始；按“最慢的那条线”估墙钟时间。查上限：`sacctmgr -nP show qos <QoS名> format=Name,MaxTRESPU` |
+| 多条并行链写同一个账本或 manifest，记录丢失 | 多个进程同时“读—改—写”同一个文件 | 每条线写自己的文件，读的时候汇总；必须共用的文件用 `mkdir` 锁（在网络文件系统上也是原子操作） |
+| 长输出的一批还没跑完，就被第 28 分钟的硬停止截断 | 32k token 的输出，一批要 5–7 分钟 | 按输出长度调整“第几分钟起不再开新的一批”（实验 2 用 18 分钟） |
+| 两个模型的输入 token 差一个 | 两个仓库的 tokenizer 一个自动加 BOS、一个不加 | 把 BOS 写进输入文本、按原样编码；preflight 只加载 tokenizer、不加载权重，就能查出来 |
+| `scp` 报 `REMOTE HOST IDENTIFICATION HAS CHANGED` | 登录入口换了机器，`known_hosts` 里还是旧密钥 | 删掉 `known_hosts` 里 `login.torch.hpc.nyu.edu` 的旧记录；重新连接时在已登录的终端里用 `ssh-keyscan` 核对指纹 |
 
 ---
 
