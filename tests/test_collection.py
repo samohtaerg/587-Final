@@ -83,6 +83,9 @@ def test_lane_ledgers_share_the_caps(tmp_path):
     assert b.allowance(1_000, 100) == min(40, 4_000 // 100)
     c = combined_costs(main)
     assert c["totals"]["physical_calls"] == 30 and c["totals"]["output_tokens"] == 3_000
+    assert combined_costs(main, caps={"max_physical_output_tokens": 7})["caps"] == {"max_physical_output_tokens": 7}
+    # a ledger opened under a raised cap records the cap in force
+    assert CostLedger(main, 100, 99_999).data["caps"]["max_physical_output_tokens"] == 99_999
     assert set(c["files"]) == {"physical_costs.json", "physical_costs_audit-base.json"}
 
 

@@ -101,11 +101,13 @@ def lane_ledger_paths(main_path: Path) -> list[Path]:
     return sorted(Path(p) for p in glob.glob(pattern) if not p.endswith(".tmp"))
 
 
-def combined_costs(main_path: Path) -> dict:
-    """The main ledger plus every lane ledger, summed (for the report and the analysis job)."""
+def combined_costs(main_path: Path, caps: dict | None = None) -> dict:
+    """The main ledger plus every lane ledger, summed (for the report and the analysis job).
+    Pass the frozen config's caps: a ledger file stores the caps in force when it was created
+    (the pilot ledger of experiment 2 still says 300M tokens; the frozen cap is 700M)."""
     files = [p for p in [Path(main_path), *lane_ledger_paths(main_path)] if p.exists()]
     out = {"files": [p.name for p in files], "totals": {}, "by_run": {}, "stops": [], "interruptions": [],
-           "caps": {}}
+           "caps": dict(caps) if caps else {}}
     for p in files:
         d = read_json(p, default={}) or {}
         out["caps"] = out["caps"] or d.get("caps", {})
@@ -147,6 +149,8 @@ class CostLedger:
         self.data["totals"].setdefault("interrupted_output_tokens_upper_bound", 0)
         self.data.setdefault("interruptions", [])
         self.data.setdefault("in_flight", None)
+        self.data["caps"] = {"max_physical_generations": self.max_generations,    # the caps in force now
+                             "max_physical_output_tokens": self.max_output_tokens}
         self._settle_interrupted()
 
     def _settle_interrupted(self) -> None:

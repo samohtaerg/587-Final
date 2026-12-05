@@ -148,7 +148,7 @@ def test_experiment_2_pipeline_with_mock_backend(tmp_path, monkeypatch):
     assert main(["freeze", "--config", str(default), "--max-new-tokens", "16384", "--reviewed"]) == 0
     assert frozen.exists() and not (cdir / "frozen.yaml").exists()
     fz = yaml.safe_load(frozen.read_text(encoding="utf-8"))
-    assert fz["generation"]["max_new_tokens"] == 16384 and fz["verifier"]["version"] == "countdown-boxed-v4"
+    assert fz["generation"]["max_new_tokens"] == 16384 and fz["verifier"]["version"] == "countdown-boxed-v5"
     # four parallel lanes, one (pool, model) pair each, each with its own cost ledger
     assert main(["collect-status", "--config", str(frozen)]) == 1
     for pool in ("audit", "reference"):

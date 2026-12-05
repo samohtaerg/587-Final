@@ -13,7 +13,8 @@ import os
 from rlvr_audit.cache import combined_costs
 from rlvr_audit.common import Paths, load_config
 cfg = load_config(os.environ["FROZEN_CONFIG"])
-c = combined_costs(Paths(cfg).costs)
+c = combined_costs(Paths(cfg).costs, caps={k: cfg["experiment"][k] for k in
+                                          ("max_physical_generations", "max_physical_output_tokens")})
 t, caps = c["totals"], c["caps"]
 print(f"   calls {t.get('physical_calls', 0):,} of {caps.get('max_physical_generations', 0):,}; "
       f"output tokens {t.get('output_tokens', 0):,} of {caps.get('max_physical_output_tokens', 0):,}; "
