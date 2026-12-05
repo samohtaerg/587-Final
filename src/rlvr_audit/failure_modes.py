@@ -376,3 +376,88 @@ def render_examples(examples: list[dict]) -> list[str]:
               f"correct expression elsewhere: {e['found_expression'] or 'none'}", "", "```text",
               e["output_tail"].replace("```", "'''"), "```", ""]
     return L
+
+
+# ----------------------------------------------------------------------------- pilot diagnosis
+_INT_ONLY_RE = re.compile(r"^\s*\(?\s*([0-9]+)\s*\)?\s*$")
+
+
+def _looping(text: str, tail: int = 200, min_repeats: int = 3) -> bool:
+    """The last `tail` characters occur at least `min_repeats` times in the output (a repetition loop)."""
+    t = (text or "").rstrip()
+    if len(t) < tail * min_repeats:
+        return False
+    return t.count(t[-tail:]) >= min_repeats
+
+
+def _answer_section(text: str) -> str:
+    t = text or ""
+    k = t.rfind("</think>")
+    return t[k + len("</think>"):] if k >= 0 else ""
+
+
+def diagnose_pilot(scores: pd.DataFrame, rows: list[dict], raw_by_request: dict[str, str],
+                   allow_unary: bool = False, examples: int = 6) -> list[str]:
+    """Pilot-only look at why outputs fail: truncation (inside the reasoning or in the answer, looping
+    or not), what a number_mismatch answer contains (often the target value alone), and whether a
+    correct expression was written elsewhere. Reads pilot data only; changes nothing."""
+    qs = {q["record_id"]: q for q in rows}
+    d = scores[(scores["status"] == "ok") & scores["record_id"].isin(qs)].copy()
+    d["n_numbers"] = d["record_id"].map(lambda r: len(qs[r]["numbers"]))
+    d["reason"] = d["failure_reason"].fillna("correct")
+    d["text"] = d["request_id"].map(lambda r: raw_by_request.get(r, ""))
+    L = ["# Pilot diagnosis", ""]
+    L += ["| model | questions | n | correct | truncated | number_mismatch | other | acc. among finished |",
+          "|---|---|---:|---:|---:|---:|---:|---:|"]
+    for role in ROLES:
+        for label, g in _subsets(d[d["model_role"] == role]):
+            if not len(g):
+                continue
+            fin = g[g["reason"] != "truncated"]
+            other = 1 - g["reason"].isin(["correct", "truncated", "number_mismatch"]).mean()
+            L.append(f"| {role} | {_nn(label)} | {len(g)} | {_pct((g['reason'] == 'correct').mean())} | "
+                     f"{_pct((g['reason'] == 'truncated').mean())} | {_pct((g['reason'] == 'number_mismatch').mean())} | "
+                     f"{_pct(other)} | {_pct((fin['reason'] == 'correct').mean() if len(fin) else None)} |")
+    L += ["", "## Truncated outputs", "",
+          "| model | truncated | reached </think> (cut in the answer) | looping at the end | correct expression already written |",
+          "|---|---:|---:|---:|---:|"]
+    for role in ROLES:
+        t = d[(d["model_role"] == role) & (d["reason"] == "truncated")]
+        if not len(t):
+            continue
+        found = [find_correct_expression(x, qs[r]["numbers"], qs[r]["target"], allow_unary) is not None
+                 for x, r in zip(t["text"], t["record_id"])]
+        L.append(f"| {role} | {len(t)} | {_pct(t['text'].str.contains('</think>', regex=False).mean())} | "
+                 f"{_pct(t['text'].map(_looping).mean())} | {_pct(float(np.mean(found)))} |")
+    L += ["", "## number_mismatch: what was in the box", "",
+          "| model | n | target value alone | another number alone | an expression | correct expression in the answer section | ...anywhere |",
+          "|---|---:|---:|---:|---:|---:|---:|"]
+    ex_lines = []
+    for role in ROLES:
+        m = d[(d["model_role"] == role) & (d["reason"] == "number_mismatch")]
+        if not len(m):
+            continue
+        kinds, in_answer, anywhere = [], [], []
+        for _, row in m.iterrows():
+            q = qs[row["record_id"]]
+            e = str(row.get("extracted_expression") or "")
+            mm = _INT_ONLY_RE.match(e)
+            kinds.append("target" if mm and int(mm.group(1)) == int(q["target"]) else "number" if mm else "expr")
+            in_answer.append(find_correct_expression(_answer_section(row["text"]), q["numbers"], q["target"],
+                                                     allow_unary) is not None)
+            anywhere.append(find_correct_expression(row["text"], q["numbers"], q["target"], allow_unary) is not None)
+            if len(ex_lines) < 2 * examples and sum(1 for x in ex_lines if x.startswith(f"- {role}")) < examples:
+                ex_lines.append(f"- {role}: numbers {q['numbers']}, target {q['target']}: box `{e[:80]}`; "
+                                f"correct expression in the answer section: {in_answer[-1]}")
+        k = pd.Series(kinds)
+        L.append(f"| {role} | {len(m)} | {_pct((k == 'target').mean())} | {_pct((k == 'number').mean())} | "
+                 f"{_pct((k == 'expr').mean())} | {_pct(float(np.mean(in_answer)))} | {_pct(float(np.mean(anywhere)))} |")
+    L += ["", "Examples:", *ex_lines, "", "## Output length (tokens, median)", "",
+          "| model | correct | finished, not correct | truncated (= cap) |", "|---|---:|---:|---:|"]
+    for role in ROLES:
+        g = d[d["model_role"] == role]
+        med = lambda x: _f(float(x.median()), 0) if len(x) else "n/a"  # noqa: E731
+        L.append(f"| {role} | {med(g.loc[g['reason'] == 'correct', 'output_tokens'])} | "
+                 f"{med(g.loc[~g['reason'].isin(['correct', 'truncated']), 'output_tokens'])} | "
+                 f"{med(g.loc[g['reason'] == 'truncated', 'output_tokens'])} |")
+    return L

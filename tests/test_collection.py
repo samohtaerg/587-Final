@@ -1,4 +1,5 @@
 """Cost ledger and the time-budgeted collection loop (mock backend, temporary files)."""
+import os
 import time
 from pathlib import Path
 
@@ -62,3 +63,37 @@ def test_deadline_stops_before_new_chunks_and_resume_finishes(cfg, tmp_path):
                  deadline=time.time() + 600)
     assert st["status"] == "complete" and len(store.latest()) == 24
     assert led.totals["physical_calls"] == 24 and led.data["in_flight"] is None
+
+
+# ----------------------------------------------------------------------------- parallel lanes
+def test_lane_ledgers_share_the_caps(tmp_path):
+    from rlvr_audit.cache import CostLedger, combined_costs, lane_ledger_paths
+    main = tmp_path / "physical_costs.json"
+    pilot = CostLedger(main, 100, 10_000)
+    pilot.record("pilot/pilot/base", 10, 10, 0, 1_000, 50, 1.0)
+    a_path, b_path = tmp_path / "physical_costs_audit-base.json", tmp_path / "physical_costs_audit-rlvr.json"
+    a = CostLedger(a_path, 100, 10_000, peers=[main, a_path, b_path])
+    a.record("formal/audit/base", 20, 20, 0, 2_000, 100, 2.0)
+    b = CostLedger(b_path, 100, 10_000, peers=[main, *lane_ledger_paths(main)])
+    assert b.remaining_generations() == 100 - 10 - 20
+    assert b.remaining_output_tokens() == 10_000 - 1_000 - 2_000
+    a.begin_chunk("formal/audit/base", 30, 100)          # a peer's unsettled chunk counts at its upper bound
+    assert b.remaining_generations() == 100 - 10 - 20 - 30
+    assert b.remaining_output_tokens() == 10_000 - 1_000 - 2_000 - 3_000
+    assert b.allowance(1_000, 100) == min(40, 4_000 // 100)
+    c = combined_costs(main)
+    assert c["totals"]["physical_calls"] == 30 and c["totals"]["output_tokens"] == 3_000
+    assert set(c["files"]) == {"physical_costs.json", "physical_costs_audit-base.json"}
+
+
+def test_dir_lock_is_exclusive(tmp_path):
+    from rlvr_audit.cache import dir_lock
+    lock = tmp_path / ".lock"
+    with dir_lock(lock):
+        assert lock.exists()
+        try:
+            os.mkdir(lock)
+            raise AssertionError("lock directory should already exist")
+        except FileExistsError:
+            pass
+    assert not lock.exists()

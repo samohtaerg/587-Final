@@ -15,7 +15,9 @@
 - 分解结果：reference 池中题目大小（3 / 4 个数）解释 W 的 38% [26%, 50%]，audit 池 35%；4 个数的题组内差异约为 3 个数的 4 倍。
 - 新增 `failure-modes`（`scripts/10_failure_modes.sh`，只用 CPU）：失败原因占比、各结果的 ICC、失败输出里别处是否写过正确式子、按生成器参考解的运算类型拆分 W。
 - 失败原因结果：RLVR 失败以格式为主（约 37% 的采样），且不挑题（ICC ≈ 0）；3 个数的题里一半以上失败输出写过正确式子。“先解出来、再写对格式”的两步模型（格式这一关约 70%，各题相同）几乎完全解释了严格判分下的 ICC。按参考解的运算类型拆分只多解释几个百分点。
-- 实验 2（DeepSeek-R1-Distill-Qwen-1.5B 对 DeepScaleR-1.5B-Preview）的代码已就绪：`configs/deepscaler_countdown.yaml`、`EXP=deepscaler` 开关、DeepSeek 输入格式、`countdown-boxed-v4`、preflight 的 tokenizer 核对。preflight 已在 Torch 上跑过：lineage 核对通过（模型卡 base_model 与 README 关键词都对上）；查出 base 的 tokenizer 不自动加 BOS、DeepScaleR 的会加，于是改为在输入文本里写明 BOS、按原样编码后把 token id 交给 vLLM。待重跑 preflight → pilot → freeze → 采集链。
+- 实验 2（DeepSeek-R1-Distill-Qwen-1.5B 对 DeepScaleR-1.5B-Preview）的代码已就绪：`configs/deepscaler_countdown.yaml`、`EXP=deepscaler` 开关、DeepSeek 输入格式、`countdown-boxed-v4`、preflight 的 tokenizer 核对。preflight 已在 Torch 上跑过：lineage 核对通过（模型卡 base_model 与 README 关键词都对上）；查出 base 的 tokenizer 不自动加 BOS、DeepScaleR 的会加，于是改为在输入文本里写明 BOS、按原样编码后把 token id 交给 vLLM。重跑 preflight 全部通过（两个模型输入 token 完全一致）。
+- 实验 2 pilot 第 1 轮（上限 16384）：base 正确率 41%（3 个数 63%、4 个数 25%），RLVR 49%（78%、29%）；截断率 base 46%、RLVR 33%，平均输出 10.7k / 7.9k token；在没截断的输出里两者正确率都约 74%。
+- 为此新增：候选上限 32768（第 2 轮 pilot 在新题上测）、token 上限提到 7 亿、`pilot-diagnose`（`scripts/12_pilot_diagnose.sh`）、4 卡并行采集（`LANES=4`）、`collect-status` 与 `scripts/13_status.sh`。
 
 # 最初交付时的状态：implementation-only
 
@@ -31,7 +33,7 @@
 
 ## 已通过的检查
 
-- 76 个单元测试 / 端到端测试全部通过（现为 163 个）（Python 3.13，numpy 2.5，pandas 3.0，scipy 1.18，reasoning-gym 0.1.25）。
+- 76 个单元测试 / 端到端测试全部通过（现为 166 个）（Python 3.13，numpy 2.5，pandas 3.0，scipy 1.18，reasoning-gym 0.1.25）。
 - 用两个不同种子各生成 20,000 道 Countdown 题：每一道的生成器参考解都能在严格语法下复核为正确（2.3%–2.4% 需要把一元负号精确改写掉）。
 - 估计器无偏性：Ŵ_count（含各题深度不同的情形）与配对乘积 U 的期望，用精确有理数枚举逐项等于 W。
 - mock 后端下完整跑通两遍 `scripts/run_all.sh`（第一遍停在人工冻结点，第二遍到图和报告），并在默认规模（33,152 条记录）下跑通 replay：20 次回放约 6 秒，200 次预计约 1 分钟。

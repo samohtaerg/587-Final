@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .cache import combined_costs
 from .common import Paths, read_json, utc_now
 from .tail_bounds import best_case_resolution
 
@@ -353,7 +354,7 @@ def make_report(cfg: dict, paths: Paths, manifest: dict, log=print) -> None:
     eps = float(cfg["experiment"]["epsilon_primary"])
     alpha = float(cfg["experiment"]["alpha"])
     refsum = read_json(paths.reference_summary)
-    ledger = read_json(paths.costs, default={})
+    ledger = combined_costs(paths.costs)   # main ledger + parallel-lane ledgers
     rep = pd.read_parquet(paths.replay_results) if paths.replay_results.exists() else None
     ctrl = pd.read_parquet(paths.control_results) if paths.control_results.exists() else None
     mock = _uses_mock(paths)

@@ -20,7 +20,7 @@ import pandas as pd
 
 from . import questions as Q
 from .allocation import design_allocations
-from .cache import CostLedger, GenerationStore
+from .cache import CostLedger, GenerationStore, dir_lock, lane_ledger_paths
 from .common import (PACKAGE_VERSION, ConfigError, Paths, config_hash, decode_config, decode_config_hash,
                      dump_yaml, load_config, read_json, sha256_file, sha256_obj, task_config_hash, utc_now,
                      write_json)
@@ -41,9 +41,29 @@ def _log(msg: str) -> None:
     print(msg, flush=True)
 
 
-def _ledger(cfg: dict, paths: Paths) -> CostLedger:
+def _lane_ledger_path(paths: Paths, lane: str) -> Path:
+    return paths.costs.with_name(f"{paths.costs.stem}_{lane}{paths.costs.suffix}")
+
+
+def _ledger(cfg: dict, paths: Paths, lane: str | None = None) -> CostLedger:
+    """The main ledger, or a lane's own ledger. Either way the caps apply to all ledgers together."""
     e = cfg["experiment"]
-    return CostLedger(paths.costs, e["max_physical_generations"], e["max_physical_output_tokens"])
+    own = _lane_ledger_path(paths, lane) if lane else paths.costs
+    peers = [paths.costs, *lane_ledger_paths(paths.costs)]
+    return CostLedger(own, e["max_physical_generations"], e["max_physical_output_tokens"], peers=peers)
+
+
+FORMAL_LANES = [(pool, role) for pool in ("audit", "reference") for role in ("base", "rlvr")]
+
+
+def _collection_progress(cfg: dict, paths: Paths) -> dict:
+    out = {}
+    for pool, role in FORMAL_LANES:
+        need = int(cfg["pools"][pool]["questions"]) * int(cfg["pools"][pool]["depth_per_model"])
+        done = sum(1 for r in GenerationStore(paths.generations_file(pool, role)).latest().values()
+                   if r.get("status") == "ok")
+        out[f"{pool}-{role}"] = {"done": done, "needed": need, "complete": done >= need}
+    return out
 
 
 def _witness_map(cfg: dict, rows: list[dict]) -> dict:
@@ -698,7 +718,12 @@ def cmd_collect(args) -> int:
     if sha256_file(qfile) != manifest["questions"][pool]["sha256"]:
         raise ConfigError(f"{qfile} differs from the frozen question file")
     rows = Q.load_pool(qfile)
-    ledger = _ledger(cfg, paths)
+    lane = None
+    if args.lane:
+        if not args.model:
+            raise ConfigError("--lane needs --model: a lane is one (pool, model) pair")
+        lane = f"{pool}-{args.model}"
+    ledger = _ledger(cfg, paths, lane)
     witness = _witness_map(cfg, rows) if cfg["engine"]["backend"] == "mock" else None
     roles = [args.model] if args.model else ["base", "rlvr"]
     depth = int(cfg["pools"][pool]["depth_per_model"])
@@ -714,11 +739,12 @@ def cmd_collect(args) -> int:
             return EXIT_TIME
         st = collect(cfg, store, ledger, f"formal/{pool}/{role}", pool,
                      role, rows, depth, spec, lambda: make_backend(cfg, witness), log=_log, deadline=deadline)
-        manifest = read_json(paths.manifest)
-        manifest["runs"].setdefault(f"{pool}/{role}", []).append(
-            {"time": utc_now(), **{k: v for k, v in st.items() if k != "effective_params_example"},
-             "effective_params_example": st.get("effective_params_example")})
-        write_json(paths.manifest, manifest)
+        with dir_lock(paths.root / ".manifest.lock"):   # parallel lanes update the same manifest
+            manifest = read_json(paths.manifest)
+            manifest["runs"].setdefault(f"{pool}/{role}", []).append(
+                {"time": utc_now(), **{k: v for k, v in st.items() if k != "effective_params_example"},
+                 "effective_params_example": st.get("effective_params_example")})
+            write_json(paths.manifest, manifest)
         _log(f"{pool}/{role}: {st['status']} (generated {st['generated']}, failed {st['failed']})")
         if st["status"] == "budget_exhausted":
             _log("Physical cap reached. Report the completed scale; only a partial descriptive analysis is allowed.")
@@ -726,6 +752,15 @@ def cmd_collect(args) -> int:
         if st["status"] == "time_budget":
             return EXIT_TIME
     return 0
+
+
+def cmd_collect_status(args) -> int:
+    """Exit 0 when every formal (pool, model) bank is complete, 1 otherwise; prints the counts."""
+    cfg, paths, _ = _load_frozen(args)
+    prog = _collection_progress(cfg, paths)
+    for k, v in prog.items():
+        print(f"{k:16s} {v['done']:>6d} / {v['needed']:<6d} {'complete' if v['complete'] else ''}")
+    return 0 if all(v["complete"] for v in prog.values()) else 1
 
 
 def cmd_score(args) -> int:
@@ -858,6 +893,28 @@ def cmd_failure_modes(args) -> int:
     return 0
 
 
+def cmd_pilot_diagnose(args) -> int:
+    """Before the freeze: why pilot outputs fail (truncation, what is in the box, answers written
+    elsewhere). Reads the pilot files of the experiment's default config; no inference."""
+    from .failure_modes import diagnose_pilot
+    cfg = load_config(args.config)
+    paths = Paths(cfg)
+    pool = args.pool
+    rows = Q.load_pool(paths.questions_pool(pool))
+    scores = pd.read_parquet(paths.scores)
+    scores = scores[scores["pool"] == pool]
+    raw = {}
+    for role in ("base", "rlvr"):
+        for rid, rec in GenerationStore(paths.generations_file(pool, role)).latest().items():
+            raw[rid] = rec.get("raw_output") or ""
+    lines = diagnose_pilot(scores, rows, raw, allow_unary=bool(cfg["verifier"].get("allow_unary_minus", False)))
+    out = paths.pilot / f"{pool}_diagnosis.md"
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    print(f"\n(written to {out})")
+    return 0
+
+
 def cmd_report(args) -> int:
     from .reporting import make_report
     cfg, paths, manifest = _load_frozen(args)
@@ -931,6 +988,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--resume", action="store_true", help="accepted for clarity; collection always resumes")
     sp.add_argument("--deadline-epoch", type=float, default=None,
                     help="start no new chunk after this time (epoch seconds); exit code 4 if work remains")
+    sp.add_argument("--lane", action="store_true",
+                    help="parallel collection: this job owns one (pool, model) pair and its own cost ledger")
+    add("collect-status", cmd_collect_status, "formal collection progress; exit 0 when all banks are complete")
     add("score", cmd_score, "score all raw generations with the frozen verifier")
     sp = add("analyze-reference", cmd_analyze_reference, "estimates on the independent reference pool")
     sp.add_argument("--partial", action="store_true")
@@ -939,6 +999,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--repeats", type=int, default=None, help="override replay.repeats (e.g. for a quick look)")
     add("failure-modes", cmd_failure_modes, "why each model fails (reads scores and raw outputs; no inference)")
     add("report", cmd_report, "figures and report.md")
+    sp = add("pilot-diagnose", cmd_pilot_diagnose, "why pilot outputs fail (before the freeze; no inference)")
+    sp.add_argument("--pool", default="pilot", choices=list(PILOT_POOLS))
     sp = add("compare-verifiers", cmd_compare_verifiers, "re-score a pilot round with every verifier version (no inference)")
     sp.add_argument("--pool", default="pilot_r3", choices=list(PILOT_POOLS))
     return p

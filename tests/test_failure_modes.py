@@ -112,3 +112,21 @@ def test_analysis_on_synthetic_bank():
     assert "| rlvr | all | 25% | 25% | 25% | 0% | 25% |" in md
     assert "not computed" in md
     assert examples and "## 3 numbers" in "\n".join(render_examples(examples))
+
+
+def test_pilot_diagnosis_reads_boxes_and_loops():
+    from rlvr_audit.failure_modes import _looping, diagnose_pilot
+    loop = "think " + "Wait, let me try 38 + 59 again. " * 40
+    assert _looping(loop) and not _looping("short answer")
+    q = {"record_id": "pilot-0", "numbers": [38, 59, 58], "target": 39}
+    rows = [{"request_id": "a", "pool": "pilot", "record_id": "pilot-0", "model_role": "rlvr", "status": "ok",
+             "output_tokens": 900, "correct": 0.0, "failure_reason": "number_mismatch", "extracted_expression": "39"},
+            {"request_id": "b", "pool": "pilot", "record_id": "pilot-0", "model_role": "rlvr", "status": "ok",
+             "output_tokens": 16384, "correct": 0.0, "failure_reason": "truncated", "extracted_expression": None},
+            {"request_id": "c", "pool": "pilot", "record_id": "pilot-0", "model_role": "rlvr", "status": "ok",
+             "output_tokens": 700, "correct": 1.0, "failure_reason": None, "extracted_expression": "(59 - 58) + 38"}]
+    raw = {"a": "<think>ok</think>\nSo (59 - 58) + 38 = 39.\n\\boxed{39}", "b": loop,
+           "c": "</think>\n\\boxed{(59 - 58) + 38}"}
+    md = "\n".join(diagnose_pilot(pd.DataFrame(rows), [q], raw))
+    assert "| rlvr | 1 | 100% | 0% | 0% | 100% | 100% |" in md      # boxed the target; expression in the answer
+    assert "| rlvr | 1 | 0% | 100% | 0% |" in md                       # truncated inside the reasoning, looping

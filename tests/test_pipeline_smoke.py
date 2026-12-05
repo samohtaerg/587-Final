@@ -143,12 +143,23 @@ def test_experiment_2_pipeline_with_mock_backend(tmp_path, monkeypatch):
     frozen = cdir / "frozen_deepscaler.yaml"
     art = tmp_path / "artifacts_deepscaler"
     assert main(["pilot", "--config", str(default)]) == 0
+    assert main(["pilot-diagnose", "--config", str(default)]) == 0
+    assert (art / "pilot" / "pilot_diagnosis.md").exists()
     assert main(["freeze", "--config", str(default), "--max-new-tokens", "16384", "--reviewed"]) == 0
     assert frozen.exists() and not (cdir / "frozen.yaml").exists()
     fz = yaml.safe_load(frozen.read_text(encoding="utf-8"))
     assert fz["generation"]["max_new_tokens"] == 16384 and fz["verifier"]["version"] == "countdown-boxed-v4"
+    # four parallel lanes, one (pool, model) pair each, each with its own cost ledger
+    assert main(["collect-status", "--config", str(frozen)]) == 1
     for pool in ("audit", "reference"):
-        assert main(["collect", "--config", str(frozen), "--pool", pool]) == 0
+        for role in ("base", "rlvr"):
+            assert main(["collect", "--config", str(frozen), "--pool", pool, "--model", role, "--lane"]) == 0
+    assert main(["collect-status", "--config", str(frozen)]) == 0
+    lanes = sorted(p.name for p in art.glob("physical_costs_*.json"))
+    assert lanes == ["physical_costs_audit-base.json", "physical_costs_audit-rlvr.json",
+                     "physical_costs_reference-base.json", "physical_costs_reference-rlvr.json"]
+    man = json.loads((art / "manifest.json").read_text())
+    assert {"audit/base", "audit/rlvr", "reference/base", "reference/rlvr"} <= set(man["runs"])
     for step in (["score"], ["analyze-reference"], ["replay", "--repeats", "2"], ["failure-modes"], ["report"]):
         assert main([step[0], "--config", str(frozen), *step[1:]]) == 0
     report = (art / "report.md").read_text()

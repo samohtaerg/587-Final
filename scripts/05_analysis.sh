@@ -18,9 +18,11 @@ source "$ROOT/scripts/env.sh"
 
 if [ -z "${PARTIAL:-}" ]; then
   PARTIAL=$(python - <<'PYEOF'
-import json, os
-p = os.path.join(os.environ.get("ARTIFACTS", "artifacts"), "physical_costs.json")
-stops = json.load(open(p)).get("stops", []) if os.path.exists(p) else []
+import glob, json, os
+art = os.environ.get("ARTIFACTS", "artifacts")
+stops = []
+for p in glob.glob(os.path.join(art, "physical_costs*.json")):   # main ledger + parallel-lane ledgers
+    stops += json.load(open(p)).get("stops", [])
 print(1 if any(s.get("run", "").startswith("formal/") for s in stops) else 0)
 PYEOF
 )

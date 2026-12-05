@@ -45,20 +45,31 @@ nvidia-smi --query-gpu=timestamp,utilization.gpu,memory.used,memory.total --form
 SAMPLER=$!
 trap 'kill "$SAMPLER" 2>/dev/null || true' EXIT
 
+# LANE=<pool>-<model> (set by run_all.sh with LANES=4): this chain does one (pool, model) pair only
+if [ -n "${LANE:-}" ]; then
+  LANE_POOL="${LANE%-*}"; LANE_MODEL="${LANE##*-}"
+  POOLS="$LANE_POOL"; LANE_ARGS=(--model "$LANE_MODEL" --lane)
+  FILES=("$ARTIFACTS/generations/$LANE_POOL/$LANE_MODEL.jsonl")
+  echo "== lane $LANE"
+else
+  POOLS="audit reference"; LANE_ARGS=()
+  FILES=("$ARTIFACTS"/generations/audit/*.jsonl "$ARTIFACTS"/generations/reference/*.jsonl)
+fi
 count_records() {  # never fails, also before the first formal file exists
   local n=0 f
-  for f in "$ARTIFACTS"/generations/audit/*.jsonl "$ARTIFACTS"/generations/reference/*.jsonl; do
+  for f in "${FILES[@]}"; do
     [ -f "$f" ] && n=$(( n + $(wc -l < "$f") ))
   done
   echo "$n"
 }
 BEFORE=$(count_records)
 rc=0
-for POOL in audit reference; do
+for POOL in $POOLS; do
   LEFT=$(( HARD_STOP - $(date +%s) ))
   if [ "$LEFT" -le 60 ]; then rc=4; break; fi
   set +e
-  timeout --signal=TERM --kill-after=30 "$LEFT" $RUN collect --config "$FROZEN_CONFIG" --pool "$POOL" --deadline-epoch "$DEADLINE"
+  timeout --signal=TERM --kill-after=30 "$LEFT" $RUN collect --config "$FROZEN_CONFIG" --pool "$POOL" \
+      --deadline-epoch "$DEADLINE" ${LANE_ARGS[@]+"${LANE_ARGS[@]}"}
   rc=$?
   set -e
   if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
@@ -77,8 +88,22 @@ submit_clean() { ( for v in $(compgen -e | grep '^SLURM_' || true); do unset "$v
 
 case "$rc" in
   0)
-    JOB=$(submit_clean --export=ALL,PARTIAL=0 scripts/05_analysis.sh)
-    echo "== collection complete; CPU analysis job submitted: $JOB" ;;
+    if [ -n "${LANE:-}" ]; then
+      # this lane is done; the lane that finds all four banks complete submits the analysis (once)
+      if $RUN collect-status --config "$FROZEN_CONFIG"; then
+        if mkdir "$ARTIFACTS/.analysis_submitted" 2>/dev/null; then
+          JOB=$(submit_clean --export=ALL,PARTIAL=0,LANE= scripts/05_analysis.sh)
+          echo "== lane $LANE complete and all lanes complete; CPU analysis job submitted: $JOB"
+        else
+          echo "== lane $LANE complete; another lane already submitted the analysis job"
+        fi
+      else
+        echo "== lane $LANE complete; waiting for the other lanes (the last one submits the analysis job)"
+      fi
+    else
+      JOB=$(submit_clean --export=ALL,PARTIAL=0 scripts/05_analysis.sh)
+      echo "== collection complete; CPU analysis job submitted: $JOB"
+    fi ;;
   4)
     if [ "$AFTER" -le "$BEFORE" ]; then
       echo "== no progress in this link; chain stopped. Check the log above, then: bash scripts/run_all.sh $RLVR_GPU" >&2
@@ -88,9 +113,15 @@ case "$rc" in
       echo "== chain limit of $MAXLINKS links reached; continue with: bash scripts/run_all.sh $RLVR_GPU" >&2
       exit 4
     fi
-    JOB=$(submit_clean --constraint="$RLVR_GPU" --export=ALL,RLVR_CHAIN_LINK=$((LINK + 1)) scripts/04_collect.sh)
+    JOB=$(submit_clean --constraint="$RLVR_GPU" --job-name="${SLURM_JOB_NAME:-rlvr_collect}" \
+          --export=ALL,RLVR_CHAIN_LINK=$((LINK + 1)) scripts/04_collect.sh)
     echo "== time budget of this link used; next link submitted: $JOB" ;;
   3)
+    if [ -n "${LANE:-}" ]; then
+      echo "== lane $LANE: physical budget cap reached; lane stopped. When no rlvr_collect job is left:" \
+           "EXP=$EXP PARTIAL=1 sbatch scripts/05_analysis.sh" >&2
+      exit 3
+    fi
     JOB=$(submit_clean --export=ALL,PARTIAL=1 scripts/05_analysis.sh)
     echo "== physical budget cap reached; PARTIAL (descriptive) analysis job submitted: $JOB" ;;
   *)

@@ -1,8 +1,11 @@
 """Durable generation store (append-only JSONL) and the physical cost ledger."""
 from __future__ import annotations
 
+import contextlib
+import glob
 import json
 import os
+import time
 from pathlib import Path
 
 from .common import read_json, read_jsonl, sha256_obj, utc_now, write_json
@@ -57,12 +60,77 @@ class BudgetExhausted(RuntimeError):
     pass
 
 
+@contextlib.contextmanager
+def dir_lock(path: Path, timeout_s: float = 120.0):
+    """Cross-process lock that also works on network file systems: mkdir is atomic."""
+    path = Path(path)
+    t0 = time.time()
+    while True:
+        try:
+            os.mkdir(path)
+            break
+        except FileExistsError:
+            if time.time() - t0 > timeout_s:   # a holder that died: take the lock over
+                with contextlib.suppress(OSError):
+                    os.rmdir(path)
+                t0 = time.time()
+            time.sleep(0.2)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            os.rmdir(path)
+
+
+def _committed(data: dict) -> tuple[int, int]:
+    """(calls, output tokens) a ledger has spent or reserved, counting an unsettled chunk at its upper bound."""
+    t = data.get("totals", {})
+    calls = int(t.get("physical_calls", 0))
+    tokens = int(t.get("output_tokens", 0)) + int(t.get("interrupted_output_tokens_upper_bound", 0))
+    fl = data.get("in_flight")
+    if fl:
+        calls += int(fl["n_requests"])
+        tokens += int(fl["n_requests"]) * int(fl["max_new_tokens"])
+    return calls, tokens
+
+
+def lane_ledger_paths(main_path: Path) -> list[Path]:
+    """physical_costs_<lane>.json files next to the main ledger (parallel collection lanes)."""
+    main_path = Path(main_path)
+    pattern = str(main_path.with_name(main_path.stem + "_*" + main_path.suffix))
+    return sorted(Path(p) for p in glob.glob(pattern) if not p.endswith(".tmp"))
+
+
+def combined_costs(main_path: Path) -> dict:
+    """The main ledger plus every lane ledger, summed (for the report and the analysis job)."""
+    files = [p for p in [Path(main_path), *lane_ledger_paths(main_path)] if p.exists()]
+    out = {"files": [p.name for p in files], "totals": {}, "by_run": {}, "stops": [], "interruptions": [],
+           "caps": {}}
+    for p in files:
+        d = read_json(p, default={}) or {}
+        out["caps"] = out["caps"] or d.get("caps", {})
+        for k, v in d.get("totals", {}).items():
+            out["totals"][k] = out["totals"].get(k, 0) + v
+        for run, r in d.get("by_run", {}).items():
+            tgt = out["by_run"].setdefault(run, {})
+            for k, v in r.items():
+                tgt[k] = tgt.get(k, 0) + v
+        out["stops"] += d.get("stops", [])
+        out["interruptions"] += d.get("interruptions", [])
+    return out
+
+
 class CostLedger:
     """Physical costs of every LLM call made by this project (pilot, formal, retries).
-    Cache hits cost nothing; failed attempts count as calls."""
+    Cache hits cost nothing; failed attempts count as calls.
 
-    def __init__(self, path: Path, max_generations: int, max_output_tokens: int):
+    Parallel collection: each lane writes only its own ledger file and passes the other ledger
+    files as `peers`; the caps then apply to the sum of all ledgers, with every peer's unsettled
+    chunk counted at its upper bound."""
+
+    def __init__(self, path: Path, max_generations: int, max_output_tokens: int, peers: list[Path] = ()):
         self.path = Path(path)
+        self.peers = [Path(p) for p in peers if Path(p) != Path(path)]
         self.max_generations = int(max_generations)
         self.max_output_tokens = int(max_output_tokens)
         self.data = read_json(self.path, default=None) or {
@@ -104,12 +172,22 @@ class CostLedger:
     def totals(self) -> dict:
         return self.data["totals"]
 
+    def _peer_committed(self) -> tuple[int, int]:
+        calls = tokens = 0
+        for p in self.peers:
+            d = read_json(p, default=None)
+            if d:
+                c, t = _committed(d)
+                calls += c
+                tokens += t
+        return calls, tokens
+
     def remaining_generations(self) -> int:
-        return max(0, self.max_generations - self.totals["physical_calls"])
+        return max(0, self.max_generations - self.totals["physical_calls"] - self._peer_committed()[0])
 
     def remaining_output_tokens(self) -> int:
         spent = self.totals["output_tokens"] + self.totals.get("interrupted_output_tokens_upper_bound", 0)
-        return max(0, self.max_output_tokens - spent)
+        return max(0, self.max_output_tokens - spent - self._peer_committed()[1])
 
     def allowance(self, wanted: int, max_new_tokens: int) -> int:
         """Largest number of new requests that cannot breach either cap even if every

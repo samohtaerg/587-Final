@@ -13,7 +13,8 @@
 #              were trained to use (experiment 1 lost ~30% of solved answers to the FINAL-line format).
 #   decoding   temperature 0.6, top_p 0.95: DeepSeek's recommendation for the R1 family and DeepScaleR's
 #              evaluation setting.
-#   length     long reasoning traces: pilot at 16384 new tokens, choose the cap at the freeze.
+#   length     long reasoning traces: pilot at 16384 new tokens (round 1: 46% / 33% truncated), round 2 at
+#              32768 on new questions; the cap is chosen at the freeze.
 #   verifier   countdown-boxed-v4 (boxed answer; \frac and a leading "<target> =" read as such).
 #   budget     larger token cap; the freeze projects the cost from the pilot's measured lengths.
 
@@ -24,7 +25,7 @@ experiment:
   epsilon_primary: 0.10
   epsilon_sensitivity: [0.05, 0.15, 0.20]
   max_physical_generations: 40000
-  max_physical_output_tokens: 300000000
+  max_physical_output_tokens: 700000000   # pilot round 1: mean 10.7k (base) / 7.9k (rlvr) tokens at a 16k cap
 
 models:
   base:
@@ -74,7 +75,7 @@ generation:
   frequency_penalty: 0.0
   presence_penalty: 0.0
   max_new_tokens_initial: 16384
-  max_new_tokens_candidates: [4096, 8192, 16384]
+  max_new_tokens_candidates: [4096, 8192, 16384, 32768]   # 32768: DeepSeek's evaluation length for R1 models
   max_new_tokens: null        # set by `freeze`
   samples_per_request: 1
   stop_strings: []

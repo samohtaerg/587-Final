@@ -67,12 +67,17 @@ squeue -u $USER                                    # 看作业；最新日志：
 EXP=deepscaler sbatch scripts/01_preflight.sh                     # CPU：核对模型、lineage、两个 tokenizer（停止符、BOS、同一输入的 token）
 EXP=deepscaler sbatch --constraint=h200 scripts/02_pilot.sh       # GPU 不到 29 分钟：24 题 × 8 次 × 2 个模型
 EXP=deepscaler bash scripts/11_compare_verifiers.sh               # 登录节点，几秒：各 verifier 版本在 pilot 上的结果
+EXP=deepscaler bash scripts/12_pilot_diagnose.sh                  # 登录节点，几秒：截断、框里写了什么、别处是否写过正确式子
+EXP=deepscaler PILOT_ROUND=2 PILOT_MAX_NEW_TOKENS=32768 sbatch --constraint=h200 scripts/02_pilot.sh   # 截断多时：新题上试更大的上限
 # 阅读 artifacts_deepscaler/pilot/pilot_review.md 和 pilot_summary.json（截断率、长度分位数）
-EXP=deepscaler MAX_NEW_TOKENS=16384 bash scripts/03_freeze.sh     # 上限按 pilot 选：4096 / 8192 / 16384
-EXP=deepscaler bash scripts/run_all.sh h200                       # 采集链 → 自动分析、报告
+EXP=deepscaler MAX_NEW_TOKENS=32768 bash scripts/03_freeze.sh     # 上限必须是 pilot 试过的：4096 / 8192 / 16384 / 32768
+EXP=deepscaler LANES=4 bash scripts/run_all.sh h200               # 4 张 GPU 并行采集 → 自动分析、报告
+EXP=deepscaler bash scripts/13_status.sh                          # 随时看进度、作业、已用预算
 ```
 
-输出更长，每节采集链在第 20 分钟就不再开新的一批（实验 1 是第 22 分钟）。
+输出更长，每节采集链在第 18 分钟就不再开新的一批（实验 1 是第 22 分钟），硬上限仍是 28 分钟。
+
+**4 卡并行（`LANES=4`）**：4 条采集链同时跑，各占一张 GPU，各负责一个“题池 × 模型”（audit-base、audit-rlvr、reference-base、reference-rlvr）。每条链只写自己的生成文件和自己的预算账本 `physical_costs_<lane>.json`，预算上限按 4 本账加起来算（别的链正在跑的那一批按最坏情况计入）。manifest 的写入加了锁。最后跑完的那条链提交分析作业，用 mkdir 锁保证只提交一次。总 GPU 小时数和单卡相同，墙钟时间约为四分之一。不加 `LANES=4` 就是原来的单卡单链。
 
 各阶段对应的 CLI：
 

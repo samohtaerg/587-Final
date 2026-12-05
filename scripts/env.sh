@@ -31,8 +31,9 @@ export EXP="${EXP:-qwen3}"
 case "$EXP" in
   qwen3)      DEFAULT_CONFIG=configs/countdown_default.yaml;  FROZEN_CONFIG=configs/frozen.yaml ;;
   deepscaler) DEFAULT_CONFIG=configs/deepscaler_countdown.yaml; FROZEN_CONFIG=configs/frozen_deepscaler.yaml
-              # long reasoning outputs: one chunk can take ~5 minutes, so stop starting chunks at 20 min
-              export COLLECT_SECONDS="${COLLECT_SECONDS:-1200}" ;;
+              # long reasoning outputs (pilot: up to 16-32k tokens): one chunk can take 5-7 minutes,
+              # so a link starts no new chunk after 18 minutes (hard stop stays at 28)
+              export COLLECT_SECONDS="${COLLECT_SECONDS:-1080}" ;;
   *) echo "ERROR: unknown EXP=$EXP (use qwen3 or deepscaler)" >&2; exit 2 ;;
 esac
 export DEFAULT_CONFIG FROZEN_CONFIG
