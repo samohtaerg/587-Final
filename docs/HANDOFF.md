@@ -1,7 +1,7 @@
 # rlvr-audit 交接说明
 
 CSE587 期末项目：在 reasoning-gym 的 Countdown 任务上，审计 RLVR（可验证奖励的强化学习，这里是 GRPO）带来的提升在题目之间有多不均匀。
-需求文档是 `rlvr_heterogeneity_llm_coding_instructions.md`（在项目本地文件夹里，不在代码仓库中）。
+需求文档是 `rlvr_heterogeneity_llm_coding_instructions.md`，放在交接包的根目录（没有放进公开的代码仓库）。
 
 ## 1. 要估计的量
 
@@ -18,6 +18,7 @@ CSE587 期末项目：在 reasoning-gym 的 Countdown 任务上，审计 RLVR（
 | 路径 | 内容 |
 |---|---|
 | `HANDOFF.md` | 本文件 |
+| `rlvr_heterogeneity_llm_coding_instructions.md` | 需求文档（规范） |
 | `MANIFEST.txt` | 打包时间、git commit、冻结配置的 sha256、包内每个文件的 sha256 |
 | `code/` | 代码仓库在 git HEAD 时的全部文件（`git archive`） |
 | `results/exp1_qwen3/` | 实验 1 的全部结果，不含原始输出 |
@@ -33,7 +34,7 @@ CSE587 期末项目：在 reasoning-gym 的 Countdown 任务上，审计 RLVR（
 | `questions/*.jsonl` | 全部题目（含生成器给的参考解） |
 | `scores.parquet` | 每次采样的判分结果（对错、失败原因、输出长度） |
 | `reference_summary.json` | 参考池上的主估计、区间、分解 |
-| `replay_results.parquet`、`replay_consumption.parquet`、`control_results.parquet` | 预算回放和同模型对照 |
+| `replay_results.parquet`、`replay_consumption.parquet`、`control_results.parquet` | 预算回放和同模型对照；`replay_consumption` 记录每次回放抽了哪些题、哪几次采样 |
 | `failure_modes.json/.md`、`failure_examples.md` | 失败原因分析和原始输出样例 |
 | `physical_costs*.json` | 实际算力账本（实验 2 有 4 条并行线各一本） |
 | `pilot/` | 冻结前的 pilot：摘要、输出抽查、诊断（论文方法部分解释设定时要用） |
@@ -43,7 +44,7 @@ CSE587 期末项目：在 reasoning-gym 的 Countdown 任务上，审计 RLVR（
 
 ## 3. 两个实验
 
-两个实验用同一个任务、同一批正式题目（种子相同，测试里核对过），所以可以逐题对比。
+两个实验用同一个任务、同一批正式题目（种子相同，测试里核对过），所以可以逐题对比。回放的抽样只取决于种子和设计，所以两个实验的每次回放抽到的题目和采样编号也完全相同（两个 `replay_consumption.parquet` 逐字节一致），回放结果可以按次配对比较。
 
 | | 实验 1 | 实验 2 |
 |---|---|---|
