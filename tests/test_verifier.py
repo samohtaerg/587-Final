@@ -209,3 +209,39 @@ def test_v4_keeps_the_strict_rules():
     assert _v4("\\boxed{-(58 - 59) + 38}", [38, 59, 58], 39).failure_reason == "illegal_ast"
     assert _v4("\\boxed{\\frac{93}{3 + 32 + 1}", [93, 32, 1, 3], 64).correct == 0     # unclosed
     assert _v4("FINAL: (59 - 58) + 38", [38, 59, 58], 39).correct == 1
+
+
+# ----------------------------------------------------------------------------- countdown-boxed-v5
+V5 = "countdown-boxed-v5"
+
+
+def _v5(text, numbers, target, truncated=False):
+    return verify(text, numbers, target, truncated, version=V5)
+
+
+def test_v5_boxed_target_reads_the_answer_section():
+    text = ("<think>\n59 - 58 = 1, 1 + 38 = 39.\n</think>\n\nThe expression is \\( (59 - 58) + 38 = 39 \\).\n\n"
+            "**Final Answer**\n\\[\n\\boxed{39}\n\\]")
+    r = _v5(text, [38, 59, 58], 39)
+    assert r.correct == 1 and r.extracted_expression == "(59 - 58) + 38"
+    assert _v4(text, [38, 59, 58], 39).failure_reason == "number_mismatch"     # v4 is unchanged
+
+
+def test_v5_takes_the_last_expression_and_checks_it():
+    # the last complete expression in the answer section decides, even if an earlier one was right
+    text = ("<think>x</think>\nFirst (59 - 58) + 38, but finally 59 - 58 + 38 * 1 ... no: 58 - 59 + 38.\n"
+            "\\boxed{39}")
+    r = _v5(text, [38, 59, 58], 39)
+    assert r.correct == 0 and r.failure_reason == "wrong_value" and r.extracted_expression == "58 - 59 + 38"
+    # \\frac in the answer section
+    text = "<think>x</think>\nSo \\( \\frac{93}{3} + 32 + 1 = 64 \\).\n\\boxed{64}"
+    assert _v5(text, [93, 32, 1, 3], 64).correct == 1
+
+
+def test_v5_keeps_number_mismatch_without_an_answer_section_or_expression():
+    assert _v5("I think \\boxed{39}", [38, 59, 58], 39).failure_reason == "number_mismatch"        # no </think>
+    assert _v5("<think>(59 - 58) + 38</think>\nDone.\n\\boxed{39}", [38, 59, 58], 39).failure_reason == \
+        "number_mismatch"                                                                          # only in thinking
+    assert _v5("<think>x</think>\n(59 - 58) + 38\n\\boxed{40}", [38, 59, 58], 39).failure_reason == \
+        "number_mismatch"                                                                          # box is not the target
+    assert _v5("<think>x</think>\n\\boxed{(59 - 58) + 38}", [38, 59, 58], 39).correct == 1          # v4 behaviour kept

@@ -26,6 +26,13 @@ countdown-boxed-v4 (experiment 2, whose prompt asks for the answer in \boxed{}):
   - \frac{A}{B}, \dfrac{A}{B}, \tfrac{A}{B} read as (A)/(B);
   - a leading ``<integer> =`` (e.g. ``\boxed{39 = (59 - 58) + 38}``) is a stated value, handled like a
     trailing ``= <integer>``: it must equal the target, otherwise the answer is wrong_value.
+countdown-boxed-v5 (experiment 2, chosen on pilot data before the freeze): boxed-v4 plus
+  - a box that holds only the target value (``\boxed{39}``, the math habit of boxing the result) is
+    read as pointing to the answer section, i.e. the text after the last ``</think>``: the LAST
+    complete expression there that uses exactly the given numbers (not an operand of a longer
+    expression) is taken as the answer and checked as usual. No such expression, or no
+    ``</think>``: number_mismatch as before. Pilot: 84% (round 1) and 100% (round 2) of RLVR
+    number_mismatch answers were a boxed target value.
 Rules common to all versions:
   3. The expression is parsed with ``ast`` (never ``eval``). Allowed nodes: decimal
      integer literals, parentheses, binary + - * /. Unary minus is rejected unless
@@ -46,9 +53,10 @@ from typing import Optional
 
 VERIFIER_VERSION = "countdown-strict-v3"
 SUPPORTED_VERSIONS = ("countdown-strict-v1", "countdown-strict-v2", "countdown-strict-v3", "countdown-boxed-v3",
-                      "countdown-boxed-v4")
-_V3_FAMILY = ("countdown-strict-v3", "countdown-boxed-v3", "countdown-boxed-v4")
-_BOXED_VERSIONS = ("countdown-boxed-v3", "countdown-boxed-v4")
+                      "countdown-boxed-v4", "countdown-boxed-v5")
+_V3_FAMILY = ("countdown-strict-v3", "countdown-boxed-v3", "countdown-boxed-v4", "countdown-boxed-v5")
+_BOXED_VERSIONS = ("countdown-boxed-v3", "countdown-boxed-v4", "countdown-boxed-v5")
+_V4_FAMILY = ("countdown-boxed-v4", "countdown-boxed-v5")
 MAX_EXPR_CHARS = 512
 
 FAILURE_REASONS = (
@@ -225,7 +233,7 @@ def _normalize(expr: str, version: str) -> tuple[str, list[int]]:
     for src, dst in _UNICODE_OPS.items():
         expr = expr.replace(src, dst)
     claims: list[int] = []
-    if version == "countdown-boxed-v4":
+    if version in _V4_FAMILY:
         expr = _frac_to_division(expr)
     if version == "countdown-strict-v2":
         expr, claims = _strip_wrappers_v2(expr)
@@ -235,7 +243,7 @@ def _normalize(expr: str, version: str) -> tuple[str, list[int]]:
         if trimmed != expr:
             expr, more = _strip_wrappers_v2(trimmed, unmatched_delims=True)
             claims += more
-        if version == "countdown-boxed-v4":
+        if version in _V4_FAMILY:
             m = _LEADING_EQ_RE.match(expr)
             if m:
                 claims.append(int(m.group(1)))
@@ -331,6 +339,79 @@ def _multiset_detail(used: list[int], given: list[int]) -> str:
     return f"missing={missing} extra={extra}"
 
 
+# ----------------------------------------------------------------------------- expressions in free text
+_SCAN_REPLACEMENTS = (("\\(", " "), ("\\)", " "), ("\\[", " "), ("\\]", " "), ("\\left", " "),
+                      ("\\right", " "), ("\\times", "*"), ("\\cdot", "*"), ("\\div", "/"),
+                      ("\u00d7", "*"), ("\u00f7", "/"), ("\u2212", "-"), ("$", " "), ("{", " "),
+                      ("}", " "))
+_RUN_RE = re.compile(r"[0-9+\-*/() \t]+")
+_INT_RUN_RE = re.compile(r"[0-9]+")
+_SCAN_OPS = set("+-*/")
+_BARE_INT_RE = re.compile(r"^\s*\(?\s*([0-9]+)\s*\)?\s*$")
+
+
+def _balance_parens(c: str) -> str:
+    c = c.strip()
+    while c.startswith("(") and c.count("(") > c.count(")"):
+        c = c[1:].lstrip()
+    while c.endswith(")") and c.count(")") > c.count("("):
+        c = c[:-1].rstrip()
+    return c
+
+
+def _neighbour_char(s: str, i: int, step: int) -> str:
+    while 0 <= i < len(s) and s[i] in " \t":
+        i += step
+    return s[i] if 0 <= i < len(s) else ""
+
+
+def expression_candidates(text: Optional[str], numbers: list[int], allow_unary: bool = False,
+                          latex_frac: bool = False) -> list[tuple[str, ast.AST]]:
+    """Every complete expression in free text, in order of appearance, that parses under the
+    strict rules and uses exactly `numbers`, and is not an operand of a longer expression on the
+    same line. Returns (expression, parse tree) pairs; values are not checked here."""
+    norm = _frac_to_division(text or "") if latex_frac else (text or "")
+    for a, b in _SCAN_REPLACEMENTS:
+        norm = norm.replace(a, b)
+    want = Counter(int(x) for x in numbers)
+    k = len(numbers)
+    out: list[tuple[str, ast.AST]] = []
+    parsed: dict[str, Optional[ast.AST]] = {}
+    for run in _RUN_RE.finditer(norm):
+        s_ = run.group(0)
+        ints = list(_INT_RUN_RE.finditer(s_))
+        for a in range(len(ints) - k + 1):
+            win = ints[a:a + k]
+            if Counter(int(m.group(0)) for m in win) != want:
+                continue
+            lo = win[0].start()
+            while lo > 0 and s_[lo - 1] in "( \t":
+                lo -= 1
+            hi = win[-1].end()
+            while hi < len(s_) and s_[hi] in ") \t":
+                hi += 1
+            prev, nxt = _neighbour_char(s_, lo - 1, -1), _neighbour_char(s_, hi, 1)
+            if prev in _SCAN_OPS or nxt in _SCAN_OPS or nxt.isdigit():
+                continue
+            cand = _balance_parens(s_[lo:hi])
+            if not cand:
+                continue
+            if cand not in parsed:
+                try:
+                    tree, lits = parse_expression(cand, allow_unary=allow_unary)
+                    parsed[cand] = tree if Counter(lits) == want else None
+                except _Reject:
+                    parsed[cand] = None
+            if parsed[cand] is not None:
+                out.append((cand, parsed[cand]))
+    return out
+
+
+def _answer_section(text: str) -> Optional[str]:
+    k = text.rfind("</think>")
+    return text[k + len("</think>"):] if k >= 0 else None
+
+
 def verify(raw_output: Optional[str], numbers: list[int], target: int, truncated: bool,
            allow_unary: bool = False, version: str = VERIFIER_VERSION) -> VerifyResult:
     expr, reason = extract_final(raw_output or "", version)
@@ -338,6 +419,13 @@ def verify(raw_output: Optional[str], numbers: list[int], target: int, truncated
         return VerifyResult(0, "truncated", "finish_reason=length", expr, None)
     if expr is None:
         return VerifyResult(0, reason, "last non-empty line is not 'FINAL: <expression>'", None, None)
+    if version == "countdown-boxed-v5":
+        m = _BARE_INT_RE.match(_normalize(expr, version)[0])
+        answer = _answer_section(raw_output or "")
+        if m and int(m.group(1)) == int(target) and answer is not None:
+            cands = expression_candidates(answer, numbers, allow_unary, latex_frac=True)
+            if cands:
+                expr = cands[-1][0]       # the last complete expression in the answer section
     normalized, claims = _normalize(expr, version)
     try:
         tree, literals = parse_expression(normalized, allow_unary=allow_unary)

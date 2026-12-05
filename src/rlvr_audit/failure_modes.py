@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 from .decomposition import decompose_w
-from .verifier import _Reject, evaluate_exact, parse_expression
+from .verifier import evaluate_exact, expression_candidates
 
 FORMAL_POOLS = ("reference", "audit")
 ROLES = ("rlvr", "base")
@@ -49,71 +49,16 @@ OP2_LABELS = {"+-": "only + and -", "*/": "uses * or /"}
 OP3_LABELS = {"+-": "only + and -", "*": "uses * (no /)", "/": "uses /"}
 
 # ----------------------------------------------------------------------------- expression scan
-_TEXT_REPLACEMENTS = (("\\(", " "), ("\\)", " "), ("\\[", " "), ("\\]", " "), ("\\left", " "),
-                      ("\\right", " "), ("\\times", "*"), ("\\cdot", "*"), ("\\div", "/"),
-                      ("×", "*"), ("÷", "/"), ("−", "-"), ("$", " "), ("{", " "),
-                      ("}", " "))
-_RUN_RE = re.compile(r"[0-9+\-*/() \t]+")
-_INT_RE = re.compile(r"[0-9]+")
-_OPS = set("+-*/")
-
-
-def _balance(c: str) -> str:
-    c = c.strip()
-    while c.startswith("(") and c.count("(") > c.count(")"):
-        c = c[1:].lstrip()
-    while c.endswith(")") and c.count(")") > c.count("("):
-        c = c[:-1].rstrip()
-    return c
-
-
-def _neighbour(s: str, i: int, step: int) -> str:
-    while 0 <= i < len(s) and s[i] in " \t":
-        i += step
-    return s[i] if 0 <= i < len(s) else ""
-
-
 def find_correct_expression(text: Optional[str], numbers: list[int], target: int,
                             allow_unary: bool = False) -> Optional[str]:
     """First complete expression in `text` that uses exactly `numbers` and equals `target`."""
-    norm = text or ""
-    for a, b in _TEXT_REPLACEMENTS:
-        norm = norm.replace(a, b)
-    want = Counter(int(x) for x in numbers)
-    k, tgt = len(numbers), Fraction(int(target))
-    seen: set[str] = set()
-    for run in _RUN_RE.finditer(norm):
-        s = run.group(0)
-        ints = list(_INT_RE.finditer(s))
-        for a in range(len(ints) - k + 1):
-            win = ints[a:a + k]
-            if Counter(int(m.group(0)) for m in win) != want:
-                continue
-            lo = win[0].start()
-            while lo > 0 and s[lo - 1] in "( \t":
-                lo -= 1
-            hi = win[-1].end()
-            while hi < len(s) and s[hi] in ") \t":
-                hi += 1
-            prev, nxt = _neighbour(s, lo - 1, -1), _neighbour(s, hi, 1)
-            if prev in _OPS or nxt in _OPS or nxt.isdigit():
-                continue  # an operand of a longer expression
-            cand = _balance(s[lo:hi])
-            if not cand or cand in seen:
-                continue
-            seen.add(cand)
-            try:
-                tree, lits = parse_expression(cand, allow_unary=allow_unary)
-            except _Reject:
-                continue
-            if Counter(lits) != want:
-                continue
-            try:
-                val = evaluate_exact(tree)
-            except ZeroDivisionError:
-                continue
-            if val == tgt:
+    tgt = Fraction(int(target))
+    for cand, tree in expression_candidates(text, numbers, allow_unary):
+        try:
+            if evaluate_exact(tree) == tgt:
                 return cand
+        except ZeroDivisionError:
+            continue
     return None
 
 

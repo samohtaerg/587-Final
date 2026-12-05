@@ -59,7 +59,7 @@ squeue -u $USER                                    # 看作业；最新日志：
   - 这串文本按原样编码（`prompt.add_special_tokens: false`），再把 token id 交给 vLLM。原因：preflight 查到 base 仓库的 tokenizer 不自动加 BOS，DeepScaleR 的会加，让它们各自加就会给两个模型不同的输入。
   - 解码用 temperature 0.6、top_p 0.95，即 DeepSeek 对 R1 系列的建议设置，也是 DeepScaleR 评测时用的设置。
   - 推理链很长：pilot 用 16384 个新 token，冻结时根据 pilot 测得的长度选上限。
-  - verifier 用 `countdown-boxed-v4`：读最后的 `\boxed{}`，`\frac{A}{B}` 当作除法，允许开头写“目标 =”。
+  - verifier 用 `countdown-boxed-v5`：读最后的 `\boxed{}`，`\frac{A}{B}` 当作除法，允许开头写“目标 =”；框里只有目标数字时（如 `\boxed{39}`，数学题里框结果的习惯），改读 `</think>` 之后答案部分里最后一个用对了全部数字的完整式子，照常判对错。这一条是看了 pilot 才加的：第 1、2 轮 RLVR 的“数字用错”分别有 84%、100% 是只框了目标数。
 - 所有文件分开：冻结配置是 `configs/frozen_deepscaler.yaml`，数据和报告在 `artifacts_deepscaler/`，实验 1 的文件不会被碰到。
 - 每个脚本前面加 `EXP=deepscaler`，sbatch 会把它带进作业和后续的采集链：
 

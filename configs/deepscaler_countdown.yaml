@@ -15,7 +15,8 @@
 #              evaluation setting.
 #   length     long reasoning traces: pilot at 16384 new tokens (round 1: 46% / 33% truncated), round 2 at
 #              32768 on new questions; the cap is chosen at the freeze.
-#   verifier   countdown-boxed-v4 (boxed answer; \frac and a leading "<target> =" read as such).
+#   verifier   countdown-boxed-v5 (boxed answer; \frac and a leading "<target> =" read as such; a box
+#              holding only the target value points to the last complete expression after </think>).
 #   budget     larger token cap; the freeze projects the cost from the pilot's measured lengths.
 
 experiment:
@@ -95,10 +96,14 @@ engine:
   max_retries: 2
 
 verifier:
-  # countdown-boxed-v4 (default here): answer in \boxed{} at the end (or a FINAL line), \frac read as
-  #   division, a leading "<target> =" allowed. countdown-boxed-v3: the same without those two.
+  # countdown-boxed-v5 (chosen on the pilot): boxed-v4 plus: a box holding only the target value
+  #   (\boxed{39}) is read as pointing to the answer section after </think>, whose LAST complete
+  #   expression using exactly the numbers is checked. Pilot: 84% / 100% of RLVR number_mismatch
+  #   answers (rounds 1 / 2) were the boxed target value.
+  # countdown-boxed-v4: answer in \boxed{} (or a FINAL line), \frac as division, leading "<target> =".
+  # countdown-boxed-v3: the same without those two.
   # Compare on pilot data:  EXP=deepscaler bash scripts/11_compare_verifiers.sh
-  version: countdown-boxed-v4
+  version: countdown-boxed-v5
   allow_unary_minus: false
 
 pools:
