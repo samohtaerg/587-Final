@@ -1,0 +1,799 @@
+{
+  "experiment_id": "rlvr_countdown_heterogeneity",
+  "created": "2026-12-04T02:15:12+00:00",
+  "freeze_hash": "b24948b839d6eaf821b87c789b5c26f3989cef8bd38ffabbccc855b94b6922e1",
+  "frozen_config": "/home/ac10374/587-Final/configs/frozen.yaml",
+  "models": {
+    "base": {
+      "role": "base",
+      "model_id": "Qwen/Qwen3-4B-Base",
+      "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+      "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539"
+    },
+    "rlvr": {
+      "role": "rlvr",
+      "model_id": "Thinking-Space/Qwen3-4B-Base-GRPO",
+      "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+      "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422"
+    }
+  },
+  "verifier_version": "countdown-strict-v3",
+  "generator": {
+    "generator": "reasoning_gym.games.countdown.CountdownDataset",
+    "reasoning_gym_version": "0.1.25",
+    "countdown_source_sha256": "349cd7042a92a8b598954f4e2e771d4d4eb0ac18f81ac4a91f1c4e765ed15321",
+    "config_fields": [
+      "max_numbers",
+      "max_target",
+      "max_value",
+      "min_numbers",
+      "min_target",
+      "min_value",
+      "operators",
+      "seed",
+      "shuffle",
+      "size"
+    ],
+    "seed_scheme": "random.Random(dataset_seed + idx)",
+    "install_source": null
+  },
+  "prompt_format": "chatml_shared",
+  "decode_config": {
+    "temperature": 0.7,
+    "top_p": 1.0,
+    "top_k": -1,
+    "min_p": 0.0,
+    "repetition_penalty": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_new_tokens": 4096,
+    "samples_per_request": 1,
+    "stop_strings": [
+      "\nUse each of the following numbers"
+    ],
+    "stop_token_strings": [
+      "<|im_end|>",
+      "<|endoftext|>",
+      "<|im_start|>"
+    ],
+    "skip_special_tokens": true,
+    "do_sample": true
+  },
+  "decode_config_hash": "67bc4034714549591728fc02c98192fcb9522fb5f5ea06f516e81d3c8c8e98fe",
+  "stop_token_ids": [
+    151645,
+    151643,
+    151644
+  ],
+  "questions": {
+    "audit": {
+      "n": 256,
+      "sha256": "57b2517cb70e8fe5dc8226be726dc1a39d1f4e26c6d1c9a742549a02acdaf8a1",
+      "seed_interval": [
+        30261203,
+        30261459
+      ]
+    },
+    "reference": {
+      "n": 128,
+      "sha256": "9f0db58d185082cc624dbdb9c5967db572ac8b9583fec86dfaca170c8e9b1e32",
+      "seed_interval": [
+        40261203,
+        40261331
+      ]
+    }
+  },
+  "duplicates": {
+    "duplicate_prompt_groups": [],
+    "duplicate_question_groups": []
+  },
+  "code": {
+    "package_version": "0.1.0",
+    "git_commit": "3fb263f760879ef35f9bcfdb81e868a38bb0e18a",
+    "git_dirty": true
+  },
+  "packages": {
+    "numpy": "2.3.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.2",
+    "pyarrow": "26.0.1",
+    "matplotlib": "3.11.2",
+    "reasoning-gym": "0.1.25",
+    "huggingface_hub": "2.5.0",
+    "torch": "2.14.0",
+    "vllm": "0.34.0",
+    "transformers": "5.22.2",
+    "accelerate": null,
+    "sympy": "1.14.0"
+  },
+  "pilot_engines": {
+    "base": {
+      "backend": "vllm",
+      "engine_version": "0.34.0",
+      "dtype": "bfloat16",
+      "engine_kwargs": {
+        "model": "Qwen/Qwen3-4B-Base",
+        "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+        "tokenizer": "Qwen/Qwen3-4B-Base",
+        "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+        "dtype": "bfloat16",
+        "seed": 20261203,
+        "gpu_memory_utilization": 0.9,
+        "tensor_parallel_size": 1,
+        "max_num_seqs": 256,
+        "enable_prefix_caching": false,
+        "max_model_len": 4608,
+        "generation_config": "vllm"
+      },
+      "dropped_engine_kwargs": [],
+      "stop_token_ids": [
+        151645,
+        151643,
+        151644
+      ],
+      "eos_token_id": 151643,
+      "latency_scope": "batch_amortized",
+      "python": "3.12.16",
+      "cuda": "13.0",
+      "gpu_count": 1,
+      "gpu_names": [
+        "NVIDIA L40S"
+      ],
+      "torch": "2.14.0+cu130"
+    },
+    "rlvr": {
+      "backend": "vllm",
+      "engine_version": "0.34.0",
+      "dtype": "bfloat16",
+      "engine_kwargs": {
+        "model": "Thinking-Space/Qwen3-4B-Base-GRPO",
+        "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+        "tokenizer": "Thinking-Space/Qwen3-4B-Base-GRPO",
+        "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+        "dtype": "bfloat16",
+        "seed": 20261203,
+        "gpu_memory_utilization": 0.9,
+        "tensor_parallel_size": 1,
+        "max_num_seqs": 256,
+        "enable_prefix_caching": false,
+        "max_model_len": 4608,
+        "generation_config": "vllm"
+      },
+      "dropped_engine_kwargs": [],
+      "stop_token_ids": [
+        151645,
+        151643,
+        151644
+      ],
+      "eos_token_id": 151643,
+      "latency_scope": "batch_amortized",
+      "python": "3.12.16",
+      "cuda": "13.0",
+      "gpu_count": 1,
+      "gpu_names": [
+        "NVIDIA L40S"
+      ],
+      "torch": "2.14.0+cu130"
+    }
+  },
+  "runs": {
+    "audit/base": [
+      {
+        "time": "2026-12-04T02:45:14+00:00",
+        "pool": "audit",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 0,
+        "generated": 7936,
+        "failed": 0,
+        "status": "time_budget",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Qwen/Qwen3-4B-Base",
+            "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "tokenizer": "Qwen/Qwen3-4B-Base",
+            "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 285793982,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=285793982, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      },
+      {
+        "time": "2026-12-04T02:48:51+00:00",
+        "pool": "audit",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 7936,
+        "generated": 256,
+        "failed": 0,
+        "status": "complete",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Qwen/Qwen3-4B-Base",
+            "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "tokenizer": "Qwen/Qwen3-4B-Base",
+            "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 820253953,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=820253953, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      },
+      {
+        "time": "2026-12-04T03:12:25+00:00",
+        "pool": "audit",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 8192,
+        "generated": 0,
+        "failed": 0,
+        "status": "complete",
+        "effective_params_example": null
+      },
+      {
+        "time": "2026-12-04T03:43:17+00:00",
+        "pool": "audit",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 8192,
+        "generated": 0,
+        "failed": 0,
+        "status": "complete",
+        "effective_params_example": null
+      },
+      {
+        "time": "2026-12-04T04:08:22+00:00",
+        "pool": "audit",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 8192,
+        "generated": 0,
+        "failed": 0,
+        "status": "complete",
+        "effective_params_example": null
+      }
+    ],
+    "audit/rlvr": [
+      {
+        "time": "2026-12-04T03:08:44+00:00",
+        "pool": "audit",
+        "role": "rlvr",
+        "planned": 8192,
+        "already_done": 0,
+        "generated": 7936,
+        "failed": 0,
+        "status": "time_budget",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "tokenizer": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 66352523,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=66352523, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      },
+      {
+        "time": "2026-12-04T03:16:11+00:00",
+        "pool": "audit",
+        "role": "rlvr",
+        "planned": 8192,
+        "already_done": 7936,
+        "generated": 256,
+        "failed": 0,
+        "status": "complete",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "tokenizer": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 1723764012,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=1723764012, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      },
+      {
+        "time": "2026-12-04T03:43:17+00:00",
+        "pool": "audit",
+        "role": "rlvr",
+        "planned": 8192,
+        "already_done": 8192,
+        "generated": 0,
+        "failed": 0,
+        "status": "complete",
+        "effective_params_example": null
+      },
+      {
+        "time": "2026-12-04T04:08:23+00:00",
+        "pool": "audit",
+        "role": "rlvr",
+        "planned": 8192,
+        "already_done": 8192,
+        "generated": 0,
+        "failed": 0,
+        "status": "complete",
+        "effective_params_example": null
+      }
+    ],
+    "reference/base": [
+      {
+        "time": "2026-12-04T03:34:41+00:00",
+        "pool": "reference",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 0,
+        "generated": 7680,
+        "failed": 0,
+        "status": "time_budget",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Qwen/Qwen3-4B-Base",
+            "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "tokenizer": "Qwen/Qwen3-4B-Base",
+            "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 170657535,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=170657535, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      },
+      {
+        "time": "2026-12-04T03:47:25+00:00",
+        "pool": "reference",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 7680,
+        "generated": 512,
+        "failed": 0,
+        "status": "complete",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Qwen/Qwen3-4B-Base",
+            "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "tokenizer": "Qwen/Qwen3-4B-Base",
+            "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 385395468,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=385395468, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      },
+      {
+        "time": "2026-12-04T04:08:30+00:00",
+        "pool": "reference",
+        "role": "base",
+        "planned": 8192,
+        "already_done": 8192,
+        "generated": 0,
+        "failed": 0,
+        "status": "complete",
+        "effective_params_example": null
+      }
+    ],
+    "reference/rlvr": [
+      {
+        "time": "2026-12-04T04:05:31+00:00",
+        "pool": "reference",
+        "role": "rlvr",
+        "planned": 8192,
+        "already_done": 0,
+        "generated": 6656,
+        "failed": 0,
+        "status": "time_budget",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "tokenizer": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 1572861389,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=1572861389, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      },
+      {
+        "time": "2026-12-04T04:14:55+00:00",
+        "pool": "reference",
+        "role": "rlvr",
+        "planned": 8192,
+        "already_done": 6656,
+        "generated": 1536,
+        "failed": 0,
+        "status": "complete",
+        "engine_fingerprint": {
+          "backend": "vllm",
+          "engine_version": "0.34.0",
+          "dtype": "bfloat16",
+          "engine_kwargs": {
+            "model": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "tokenizer": "Thinking-Space/Qwen3-4B-Base-GRPO",
+            "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+            "dtype": "bfloat16",
+            "seed": 20261203,
+            "gpu_memory_utilization": 0.9,
+            "tensor_parallel_size": 1,
+            "max_num_seqs": 256,
+            "enable_prefix_caching": false,
+            "max_model_len": 4608,
+            "generation_config": "vllm"
+          },
+          "dropped_engine_kwargs": [],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "eos_token_id": 151643,
+          "latency_scope": "batch_amortized",
+          "python": "3.12.16",
+          "cuda": "13.0",
+          "gpu_count": 1,
+          "gpu_names": [
+            "NVIDIA H200"
+          ],
+          "torch": "2.14.0+cu130"
+        },
+        "effective_params_example": {
+          "n": 1,
+          "temperature": 0.7,
+          "top_p": 1.0,
+          "top_k": 0,
+          "min_p": 0.0,
+          "repetition_penalty": 1.0,
+          "frequency_penalty": 0.0,
+          "presence_penalty": 0.0,
+          "max_tokens": 4096,
+          "seed": 2061906159,
+          "stop": [
+            "\nUse each of the following numbers"
+          ],
+          "stop_token_ids": [
+            151645,
+            151643,
+            151644
+          ],
+          "ignore_eos": false,
+          "skip_special_tokens": true,
+          "include_stop_str_in_output": false,
+          "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=2061906159, stop=['\\nUse each of the following numbers'], stop_token_ids=[151645, 151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+        }
+      }
+    ]
+  }
+}

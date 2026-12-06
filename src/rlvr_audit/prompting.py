@@ -1,17 +1,12 @@
 """Prompt rendering and model-input serialisation.
 
-Both models receive the *same* serialised string. Each wrapper is built here as plain text;
-neither tokenizer's own chat template is used, so the two models cannot silently receive
-different inputs.
+Both models receive the same serialised string; each wrapper is built here as plain text.
 
 Formats
-  chatml_shared           Qwen-style ChatML turn (experiment 1: Qwen3-4B-Base vs its GRPO model).
-  deepseek_r1_shared      DeepSeek-R1 turn, ending with "<think>\n" as DeepSeek recommends for the
-                          R1 family. No BOS in the string: the tokenizer must add it.
-  deepseek_r1_shared_bos  the same with an explicit BOS (experiment 2: R1-Distill-Qwen-1.5B vs
-                          DeepScaleR-1.5B). Used with prompt.add_special_tokens: false, so that the string
-                          is encoded as written: the two repos' tokenizers disagree on adding BOS
-                          (preflight on Torch: the base's does not, DeepScaleR's does).
+  chatml_shared           Qwen-style ChatML turn (Qwen3 pair).
+  deepseek_r1_shared      DeepSeek-R1 turn ending with "<think>\n"; the tokenizer adds BOS.
+  deepseek_r1_shared_bos  the same with an explicit BOS, used with prompt.add_special_tokens: false
+                          (DeepScaleR pair, whose two tokenizers differ in adding BOS).
   plain                   the raw prompt text followed by a blank line.
 
 prompt.add_special_tokens (default true): whether the tokenizer may add its own special tokens

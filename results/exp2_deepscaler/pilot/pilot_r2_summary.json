@@ -1,0 +1,246 @@
+{
+  "time": "2026-12-05T05:42:31+00:00",
+  "pool": "pilot_r2",
+  "round": 2,
+  "questions": 8,
+  "depth": 8,
+  "max_new_tokens": 32768,
+  "prompt_format": "deepseek_r1_shared_bos",
+  "task_config_hash": "7caa9f4e36b98a50cc970af2d2513cae632d14d5daec605f9fa4532a3ef6a6e1",
+  "decode_config_hash": "c914cfa0f44bac2b8a8f2fa4854487e9eb5231550acda2332cf90db1434ac768",
+  "decode_config": {
+    "temperature": 0.6,
+    "top_p": 0.95,
+    "top_k": -1,
+    "min_p": 0.0,
+    "repetition_penalty": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_new_tokens": 32768,
+    "samples_per_request": 1,
+    "stop_strings": [],
+    "stop_token_strings": [
+      "<｜end▁of▁sentence｜>",
+      "<｜User｜>"
+    ],
+    "skip_special_tokens": true,
+    "do_sample": true
+  },
+  "model_specs": {
+    "base": {
+      "role": "base",
+      "model_id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+      "revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562",
+      "tokenizer_revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562"
+    },
+    "rlvr": {
+      "role": "rlvr",
+      "model_id": "agentica-org/DeepScaleR-1.5B-Preview",
+      "revision": "e3f524ce413a296b4d388e7560dd5c82c1c56725",
+      "tokenizer_revision": "e3f524ce413a296b4d388e7560dd5c82c1c56725"
+    }
+  },
+  "summary": {
+    "base": {
+      "n_requests": 64,
+      "n_ok": 64,
+      "n_failed_requests": 0,
+      "accuracy": 0.640625,
+      "truncation_rate": 0.296875,
+      "failure_reasons": {
+        "truncated": 19,
+        "number_mismatch": 4,
+        "correct": 41
+      },
+      "output_tokens": {
+        "mean": 13537.859375,
+        "median": 6685.0,
+        "p90": 32768.0,
+        "p99": 32768.0,
+        "max": 32768.0
+      },
+      "per_question_accuracy": {
+        "pilot_r2-00000": 0.0,
+        "pilot_r2-00001": 0.625,
+        "pilot_r2-00002": 0.375,
+        "pilot_r2-00003": 0.875,
+        "pilot_r2-00004": 0.75,
+        "pilot_r2-00005": 1.0,
+        "pilot_r2-00006": 1.0,
+        "pilot_r2-00007": 0.5
+      },
+      "wall_time_s": 170.21156358718872,
+      "accuracy_by_n_numbers": {
+        "3": 0.7708,
+        "4": 0.25
+      }
+    },
+    "rlvr": {
+      "n_requests": 64,
+      "n_ok": 64,
+      "n_failed_requests": 0,
+      "accuracy": 0.859375,
+      "truncation_rate": 0.03125,
+      "failure_reasons": {
+        "correct": 55,
+        "number_mismatch": 7,
+        "truncated": 2
+      },
+      "output_tokens": {
+        "mean": 4073.125,
+        "median": 2998.0,
+        "p90": 4363.0,
+        "p99": 32768.0,
+        "max": 32768.0
+      },
+      "per_question_accuracy": {
+        "pilot_r2-00000": 0.625,
+        "pilot_r2-00001": 1.0,
+        "pilot_r2-00002": 0.625,
+        "pilot_r2-00003": 0.875,
+        "pilot_r2-00004": 1.0,
+        "pilot_r2-00005": 0.875,
+        "pilot_r2-00006": 1.0,
+        "pilot_r2-00007": 0.875
+      },
+      "wall_time_s": 82.00840544700623,
+      "accuracy_by_n_numbers": {
+        "3": 0.8958,
+        "4": 0.75
+      }
+    }
+  },
+  "recommendation": "truncation above 5% ({'base': 0.296875, 'rlvr': 0.03125}); spec allows testing a larger cap on NEW pilot requests (pilot --round 2 --max-new-tokens ...).",
+  "engine": {
+    "base": {
+      "backend": "vllm",
+      "engine_version": "0.34.0",
+      "dtype": "bfloat16",
+      "engine_kwargs": {
+        "model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+        "revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562",
+        "tokenizer": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+        "tokenizer_revision": "ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562",
+        "dtype": "bfloat16",
+        "seed": 20261203,
+        "gpu_memory_utilization": 0.9,
+        "tensor_parallel_size": 1,
+        "max_num_seqs": 256,
+        "enable_prefix_caching": false,
+        "max_model_len": 33280,
+        "generation_config": "vllm"
+      },
+      "dropped_engine_kwargs": [],
+      "stop_token_ids": [
+        151643,
+        151644
+      ],
+      "eos_token_id": 151643,
+      "bos_token_id": 151646,
+      "adds_bos_token": false,
+      "add_special_tokens": false,
+      "latency_scope": "batch_amortized",
+      "python": "3.12.16",
+      "cuda": "13.0",
+      "gpu_count": 1,
+      "gpu_names": [
+        "NVIDIA H200"
+      ],
+      "torch": "2.14.0+cu130"
+    },
+    "rlvr": {
+      "backend": "vllm",
+      "engine_version": "0.34.0",
+      "dtype": "bfloat16",
+      "engine_kwargs": {
+        "model": "agentica-org/DeepScaleR-1.5B-Preview",
+        "revision": "e3f524ce413a296b4d388e7560dd5c82c1c56725",
+        "tokenizer": "agentica-org/DeepScaleR-1.5B-Preview",
+        "tokenizer_revision": "e3f524ce413a296b4d388e7560dd5c82c1c56725",
+        "dtype": "bfloat16",
+        "seed": 20261203,
+        "gpu_memory_utilization": 0.9,
+        "tensor_parallel_size": 1,
+        "max_num_seqs": 256,
+        "enable_prefix_caching": false,
+        "max_model_len": 33280,
+        "generation_config": "vllm"
+      },
+      "dropped_engine_kwargs": [],
+      "stop_token_ids": [
+        151643,
+        151644
+      ],
+      "eos_token_id": 151643,
+      "bos_token_id": 151646,
+      "adds_bos_token": false,
+      "add_special_tokens": false,
+      "latency_scope": "batch_amortized",
+      "python": "3.12.16",
+      "cuda": "13.0",
+      "gpu_count": 1,
+      "gpu_names": [
+        "NVIDIA H200"
+      ],
+      "torch": "2.14.0+cu130"
+    }
+  },
+  "effective_params_example": {
+    "base": {
+      "n": 1,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 0,
+      "min_p": 0.0,
+      "repetition_penalty": 1.0,
+      "frequency_penalty": 0.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 32768,
+      "seed": 1836384975,
+      "stop": [],
+      "stop_token_ids": [
+        151643,
+        151644
+      ],
+      "ignore_eos": false,
+      "skip_special_tokens": true,
+      "include_stop_str_in_output": false,
+      "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.6, watermarking=None, top_p=0.95, top_k=0, min_p=0.0, seed=1836384975, stop=[], stop_token_ids=[151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=32768, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+    },
+    "rlvr": {
+      "n": 1,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 0,
+      "min_p": 0.0,
+      "repetition_penalty": 1.0,
+      "frequency_penalty": 0.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 32768,
+      "seed": 1434809195,
+      "stop": [],
+      "stop_token_ids": [
+        151643,
+        151644
+      ],
+      "ignore_eos": false,
+      "skip_special_tokens": true,
+      "include_stop_str_in_output": false,
+      "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.6, watermarking=None, top_p=0.95, top_k=0, min_p=0.0, seed=1434809195, stop=[], stop_token_ids=[151643, 151644], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=32768, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+    }
+  },
+  "ledger_totals": {
+    "physical_calls": 512,
+    "successful_generations": 512,
+    "failed_attempts": 0,
+    "output_tokens": 4700029,
+    "input_tokens": 40160,
+    "wall_time_s": 518.0318930149078,
+    "interrupted_calls": 0,
+    "interrupted_output_tokens_upper_bound": 0
+  },
+  "tokenizer_input_token_check": {
+    "checked": true,
+    "questions_with_different_input_length": 0
+  }
+}

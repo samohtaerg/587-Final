@@ -1,42 +1,36 @@
-r"""Strict binary verifier for Countdown answers (two frozen versions).
+r"""Strict binary verifier for Countdown answers (versioned).
 
 countdown-strict-v1:
   1. Only the last non-empty line is inspected; it must match ``FINAL: <expression>``
      (case-sensitive, no markup).
   2. The glyphs U+00D7 (x), U+00F7 (/) and U+2212 (minus) are mapped to * / -.
-     No other normalisation is applied.
-countdown-strict-v2 (default; chosen from pilot round 1, before any formal data):
-  same as v1, except that presentation wrappers on the FINAL line are removed first:
+countdown-strict-v2: v1, after removing presentation wrappers on the FINAL line:
   markdown emphasis/code around the label or the whole expression (``**FINAL:**``,
   ```expr```), math delimiters around the whole expression ($..$, \(..\), \[..\],
   \boxed{..}), LaTeX operator names \times \cdot \div \left \right, a trailing
   period and a trailing ``= <integer>`` (a stated value must equal the target, otherwise
-  the answer is wrong_value). The expression itself is judged exactly as in v1
-  (e.g. ``2**3`` inside the expression is still an illegal power).
-countdown-strict-v3 (chosen from pilot round 3, before any formal data): v2 plus
+  the answer is wrong_value). The expression itself is judged as in v1
+  (e.g. ``2**3`` inside the expression is an illegal power).
+countdown-strict-v3 (Qwen3 pair): v2 plus
   - a math delimiter may be unmatched (e.g. ``**FINAL:** \((72 + 22) - 49``);
-  - a complete expression followed by a trailing word that contains no digit and none of
-    ``+ - * / ( ) =`` is accepted without that word (sampling at top_p=1.0 occasionally
-    appends one random token, e.g. ``FINAL: 62 - 22 + 34 rubble``).
+  - a complete expression followed by one trailing word that contains no digit and none of
+    ``+ - * / ( ) =`` is read without that word (e.g. ``FINAL: 62 - 22 + 34 rubble``).
 countdown-boxed-v3: strict-v3 plus, when the last line has no FINAL label, an answer written as
   ``\boxed{...}`` in the last line or in the display block (``\[ ... \]`` / ``$$ ... $$``) that
-  ends the output. This departs from the "FINAL on the last line" instruction and is offered
-  as an alternative to be chosen before freezing.
-countdown-boxed-v4 (experiment 2, whose prompt asks for the answer in \boxed{}): boxed-v3 plus
+  ends the output.
+countdown-boxed-v4: boxed-v3 plus
   - \frac{A}{B}, \dfrac{A}{B}, \tfrac{A}{B} read as (A)/(B);
   - a leading ``<integer> =`` (e.g. ``\boxed{39 = (59 - 58) + 38}``) is a stated value, handled like a
-    trailing ``= <integer>``: it must equal the target, otherwise the answer is wrong_value.
-countdown-boxed-v5 (experiment 2, chosen on pilot data before the freeze): boxed-v4 plus
-  - a box that holds only the target value (``\boxed{39}``, the math habit of boxing the result) is
-    read as pointing to the answer section, i.e. the text after the last ``</think>``: the LAST
-    complete expression there that uses exactly the given numbers (not an operand of a longer
-    expression) is taken as the answer and checked as usual. No such expression, or no
-    ``</think>``: number_mismatch as before. Pilot: 84% (round 1) and 100% (round 2) of RLVR
-    number_mismatch answers were a boxed target value.
+    trailing ``= <integer>``.
+countdown-boxed-v5 (DeepScaleR pair): boxed-v4 plus
+  - a box that holds only the target value (``\boxed{39}``) points to the answer section, the text
+    after the last ``</think>``: the last complete expression there that uses exactly the given
+    numbers (and is not an operand of a longer expression) is taken as the answer and checked as
+    usual. Without such an expression or without ``</think>`` the answer is number_mismatch.
 Rules common to all versions:
-  3. The expression is parsed with ``ast`` (never ``eval``). Allowed nodes: decimal
-     integer literals, parentheses, binary + - * /. Unary minus is rejected unless
-     ``allow_unary`` is set (it is not, in the frozen experiment).
+  3. The expression is parsed with ``ast``. Allowed nodes: decimal integer literals,
+     parentheses, binary + - * /. Unary minus is rejected unless ``allow_unary`` is set
+     (false in both experiments).
   4. The multiset of integer literals must equal the multiset of given numbers.
   5. Evaluation uses exact rationals; division by zero fails; the value must equal
      the target exactly.

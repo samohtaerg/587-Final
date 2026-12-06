@@ -3,8 +3,8 @@
 Main path:   preflight -> pilot -> freeze -> collect -> score -> analyze-reference -> replay
              -> failure-modes -> report
 Diagnostics: compare-verifiers, pilot-diagnose (before the freeze), collect-status
-Handoff:     handoff (code at git HEAD + both experiments' results in one zip)
-`preflight` never runs inference."""
+Packaging:   export-results (results without raw outputs), handoff (code + results in one zip)
+`preflight` runs no inference."""
 from __future__ import annotations
 
 import argparse
@@ -423,8 +423,8 @@ def _pilot_recommendation(summary: dict, max_new: int, cands: list[int]) -> str:
     msgs = []
     if any(v > 0.05 for v in tr.values()):
         bigger = [c for c in cands if c > max_new]
-        msgs.append(f"truncation above 5% ({tr}); spec allows testing {bigger[:1] or 'a larger cap'} on NEW pilot "
-                    "requests (pilot --round 2 --max-new-tokens ...).")
+        msgs.append(f"truncation above 5% ({tr}); test {bigger[:1] or 'a larger cap'} on new pilot "
+                    "questions (pilot --round 2 --max-new-tokens ...).")
     elif all(v < 0.5 * min(c for c in cands) for v in p99.values()) and min(cands) < max_new:
         msgs.append(f"p99 output length {p99} is far below {min(cands)}; {min(cands)} would also be acceptable.")
     else:
@@ -598,7 +598,7 @@ def _input_token_check(scores_sub: pd.DataFrame) -> dict:
 
 # ============================================================================ freeze
 def _frozen_path(config_path: Path, cfg: dict | None = None) -> Path:
-    """configs/frozen.yaml for experiment 1; another experiment names its own (paths.frozen_name)."""
+    """configs/frozen.yaml, or the name in paths.frozen_name."""
     name = ((cfg or {}).get("paths") or {}).get("frozen_name") or "frozen.yaml"
     return Path(config_path).resolve().parent / name
 
@@ -608,7 +608,7 @@ def verify_frozen(cfg: dict) -> str:
     h = config_hash(cfg)
     if fz.get("freeze_hash") != h:
         raise ConfigError(f"frozen config hash mismatch (stored {fz.get('freeze_hash')}, recomputed {h}); "
-                          "the frozen config was edited or never frozen")
+                          "the frozen config was edited after the freeze or not written by `freeze`")
     return h
 
 
@@ -618,7 +618,7 @@ def cmd_freeze(args) -> int:
     out_path = Path(args.output) if args.output else _frozen_path(args.config, cfg)
     formal_exist = any(paths.generations_file(p, r).exists() for p in ("audit", "reference") for r in ("base", "rlvr"))
     if out_path.exists() and not args.force:
-        raise ConfigError(f"{out_path} already exists; formal configs are never silently overwritten")
+        raise ConfigError(f"{out_path} already exists; pass --force to overwrite it")
     if out_path.exists() and formal_exist:
         raise ConfigError("formal generations already exist; re-freezing is not allowed")
     if not args.reviewed:
@@ -877,6 +877,8 @@ def cmd_failure_modes(args) -> int:
             for rid, rec in GenerationStore(paths.generations_file(pool, role)).latest().items():
                 if rec.get("status") == "ok":
                     raw[rid] = rec.get("raw_output") or ""
+    if not raw:
+        raise ConfigError(f"failure-modes reads the raw outputs in {paths.generations}, and there are none")
     _log(f"failure modes: {len(raw)} raw outputs from pools {sorted(questions)}")
     res, examples = analyze_failure_modes(
         scores, questions, raw, allow_unary=bool(cfg["verifier"].get("allow_unary_minus", False)),
@@ -966,7 +968,7 @@ def cmd_report(args) -> int:
 # ============================================================================ compare verifiers (pilot only)
 def cmd_compare_verifiers(args) -> int:
     """Re-score one pilot round's raw outputs with every verifier version, side by side.
-    Reads files only; no inference. Meant for choosing the verifier BEFORE the freeze."""
+    Reads files only; used to choose the verifier before the freeze."""
     from .verifier import verify
     cfg = load_config(args.config)
     paths = Paths(cfg)

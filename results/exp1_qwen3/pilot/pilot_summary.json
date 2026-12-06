@@ -1,0 +1,264 @@
+{
+  "time": "2026-12-03T23:46:40+00:00",
+  "pool": "pilot",
+  "round": 1,
+  "questions": 24,
+  "depth": 8,
+  "max_new_tokens": 4096,
+  "prompt_format": "chatml_shared",
+  "task_config_hash": "3c05137305fe4af50cfd322619342beb85eba126e7c01aa19ca6f0c1e55c8d4b",
+  "decode_config_hash": "de42a3b49eca318687f39b8a6de066a1a4c5ec4867b8a87146154126d94160b5",
+  "decode_config": {
+    "temperature": 0.7,
+    "top_p": 1.0,
+    "top_k": -1,
+    "min_p": 0.0,
+    "repetition_penalty": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_new_tokens": 4096,
+    "samples_per_request": 1,
+    "stop_strings": [],
+    "stop_token_strings": [
+      "<|im_end|>",
+      "<|endoftext|>"
+    ],
+    "skip_special_tokens": true,
+    "do_sample": true
+  },
+  "model_specs": {
+    "base": {
+      "role": "base",
+      "model_id": "Qwen/Qwen3-4B-Base",
+      "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+      "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539"
+    },
+    "rlvr": {
+      "role": "rlvr",
+      "model_id": "Thinking-Space/Qwen3-4B-Base-GRPO",
+      "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+      "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422"
+    }
+  },
+  "summary": {
+    "base": {
+      "n_requests": 192,
+      "n_ok": 192,
+      "n_failed_requests": 0,
+      "accuracy": 0.005208333333333333,
+      "truncation_rate": 0.3385416666666667,
+      "failure_reasons": {
+        "missing_final": 62,
+        "truncated": 65,
+        "format_error": 62,
+        "correct": 1,
+        "number_mismatch": 2
+      },
+      "output_tokens": {
+        "mean": 1632.625,
+        "median": 365.0,
+        "p90": 4096.0,
+        "p99": 4096.0,
+        "max": 4096.0
+      },
+      "per_question_accuracy": {
+        "pilot-00000": 0.0,
+        "pilot-00001": 0.0,
+        "pilot-00002": 0.0,
+        "pilot-00003": 0.0,
+        "pilot-00004": 0.0,
+        "pilot-00005": 0.125,
+        "pilot-00006": 0.0,
+        "pilot-00007": 0.0,
+        "pilot-00008": 0.0,
+        "pilot-00009": 0.0,
+        "pilot-00010": 0.0,
+        "pilot-00011": 0.0,
+        "pilot-00012": 0.0,
+        "pilot-00013": 0.0,
+        "pilot-00014": 0.0,
+        "pilot-00015": 0.0,
+        "pilot-00016": 0.0,
+        "pilot-00017": 0.0,
+        "pilot-00018": 0.0,
+        "pilot-00019": 0.0,
+        "pilot-00020": 0.0,
+        "pilot-00021": 0.0,
+        "pilot-00022": 0.0,
+        "pilot-00023": 0.0
+      },
+      "wall_time_s": 38.87360453605652
+    },
+    "rlvr": {
+      "n_requests": 192,
+      "n_ok": 192,
+      "n_failed_requests": 0,
+      "accuracy": 0.0,
+      "truncation_rate": 0.140625,
+      "failure_reasons": {
+        "missing_final": 162,
+        "truncated": 27,
+        "format_error": 3
+      },
+      "output_tokens": {
+        "mean": 2310.1145833333335,
+        "median": 2170.5,
+        "p90": 4096.0,
+        "p99": 4096.0,
+        "max": 4096.0
+      },
+      "per_question_accuracy": {
+        "pilot-00000": 0.0,
+        "pilot-00001": 0.0,
+        "pilot-00002": 0.0,
+        "pilot-00003": 0.0,
+        "pilot-00004": 0.0,
+        "pilot-00005": 0.0,
+        "pilot-00006": 0.0,
+        "pilot-00007": 0.0,
+        "pilot-00008": 0.0,
+        "pilot-00009": 0.0,
+        "pilot-00010": 0.0,
+        "pilot-00011": 0.0,
+        "pilot-00012": 0.0,
+        "pilot-00013": 0.0,
+        "pilot-00014": 0.0,
+        "pilot-00015": 0.0,
+        "pilot-00016": 0.0,
+        "pilot-00017": 0.0,
+        "pilot-00018": 0.0,
+        "pilot-00019": 0.0,
+        "pilot-00020": 0.0,
+        "pilot-00021": 0.0,
+        "pilot-00022": 0.0,
+        "pilot-00023": 0.0
+      },
+      "wall_time_s": 42.83382058143616
+    }
+  },
+  "recommendation": "truncation above 5% ({'base': 0.3385416666666667, 'rlvr': 0.140625}); spec allows testing [8192] on NEW pilot requests (pilot --round 2 --max-new-tokens ...). accuracies {'base': 0.005208333333333333, 'rlvr': 0.0} are at a floor/ceiling; ONE task-difficulty change is allowed (edit the task block, then pilot --round 3).",
+  "engine": {
+    "base": {
+      "backend": "vllm",
+      "engine_version": "0.34.0",
+      "dtype": "bfloat16",
+      "engine_kwargs": {
+        "model": "Qwen/Qwen3-4B-Base",
+        "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+        "tokenizer": "Qwen/Qwen3-4B-Base",
+        "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+        "dtype": "bfloat16",
+        "seed": 20261203,
+        "gpu_memory_utilization": 0.9,
+        "tensor_parallel_size": 1,
+        "max_num_seqs": 256,
+        "enable_prefix_caching": false,
+        "max_model_len": 4608,
+        "generation_config": "vllm"
+      },
+      "dropped_engine_kwargs": [],
+      "stop_token_ids": [
+        151645,
+        151643
+      ],
+      "eos_token_id": 151643,
+      "latency_scope": "batch_amortized",
+      "python": "3.12.16",
+      "cuda": "13.0",
+      "gpu_count": 1,
+      "gpu_names": [
+        "NVIDIA H200"
+      ],
+      "torch": "2.14.0+cu130"
+    },
+    "rlvr": {
+      "backend": "vllm",
+      "engine_version": "0.34.0",
+      "dtype": "bfloat16",
+      "engine_kwargs": {
+        "model": "Thinking-Space/Qwen3-4B-Base-GRPO",
+        "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+        "tokenizer": "Thinking-Space/Qwen3-4B-Base-GRPO",
+        "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+        "dtype": "bfloat16",
+        "seed": 20261203,
+        "gpu_memory_utilization": 0.9,
+        "tensor_parallel_size": 1,
+        "max_num_seqs": 256,
+        "enable_prefix_caching": false,
+        "max_model_len": 4608,
+        "generation_config": "vllm"
+      },
+      "dropped_engine_kwargs": [],
+      "stop_token_ids": [
+        151645,
+        151643
+      ],
+      "eos_token_id": 151643,
+      "latency_scope": "batch_amortized",
+      "python": "3.12.16",
+      "cuda": "13.0",
+      "gpu_count": 1,
+      "gpu_names": [
+        "NVIDIA H200"
+      ],
+      "torch": "2.14.0+cu130"
+    }
+  },
+  "effective_params_example": {
+    "base": {
+      "n": 1,
+      "temperature": 0.7,
+      "top_p": 1.0,
+      "top_k": 0,
+      "min_p": 0.0,
+      "repetition_penalty": 1.0,
+      "frequency_penalty": 0.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "seed": 1312169944,
+      "stop": [],
+      "stop_token_ids": [
+        151645,
+        151643
+      ],
+      "ignore_eos": false,
+      "skip_special_tokens": true,
+      "include_stop_str_in_output": false,
+      "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=1312169944, stop=[], stop_token_ids=[151645, 151643], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+    },
+    "rlvr": {
+      "n": 1,
+      "temperature": 0.7,
+      "top_p": 1.0,
+      "top_k": 0,
+      "min_p": 0.0,
+      "repetition_penalty": 1.0,
+      "frequency_penalty": 0.0,
+      "presence_penalty": 0.0,
+      "max_tokens": 4096,
+      "seed": 938461593,
+      "stop": [],
+      "stop_token_ids": [
+        151645,
+        151643
+      ],
+      "ignore_eos": false,
+      "skip_special_tokens": true,
+      "include_stop_str_in_output": false,
+      "repr": "SamplingParams(n=1, presence_penalty=0.0, frequency_penalty=0.0, repetition_penalty=1.0, temperature=0.7, watermarking=None, top_p=1.0, top_k=0, min_p=0.0, seed=938461593, stop=[], stop_token_ids=[151645, 151643], bad_words=[], thinking_token_budget=None, include_stop_str_in_output=False, ignore_eos=False, max_tokens=4096, min_tokens=0, logprobs=None, prompt_logprobs=None, skip_special_tokens=True, spaces_between_special_tokens=True, structured_outputs=None, extra_args=None)"
+    }
+  },
+  "ledger_totals": {
+    "physical_calls": 384,
+    "successful_generations": 384,
+    "failed_attempts": 0,
+    "output_tokens": 757006,
+    "input_tokens": 33664,
+    "wall_time_s": 81.70742511749268
+  },
+  "tokenizer_input_token_check": {
+    "checked": true,
+    "questions_with_different_input_length": 0
+  }
+}

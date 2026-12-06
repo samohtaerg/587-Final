@@ -1,0 +1,86 @@
+{
+  "created": "2026-12-03T23:32:49+00:00",
+  "caps": {
+    "max_physical_generations": 40000,
+    "max_physical_output_tokens": 50000000
+  },
+  "totals": {
+    "physical_calls": 33536,
+    "successful_generations": 33536,
+    "failed_attempts": 0,
+    "output_tokens": 41091328,
+    "input_tokens": 2736656,
+    "wall_time_s": 4625.726436138153,
+    "interrupted_calls": 0,
+    "interrupted_output_tokens_upper_bound": 0
+  },
+  "by_run": {
+    "pilot/pilot/base": {
+      "physical_calls": 192,
+      "successful_generations": 192,
+      "failed_attempts": 0,
+      "output_tokens": 313464,
+      "input_tokens": 16832,
+      "wall_time_s": 38.87360453605652
+    },
+    "pilot/pilot/rlvr": {
+      "physical_calls": 192,
+      "successful_generations": 192,
+      "failed_attempts": 0,
+      "output_tokens": 443542,
+      "input_tokens": 16832,
+      "wall_time_s": 42.83382058143616
+    },
+    "pilot/pilot_r3/base": {
+      "physical_calls": 192,
+      "successful_generations": 192,
+      "failed_attempts": 0,
+      "output_tokens": 145515,
+      "input_tokens": 15624,
+      "wall_time_s": 110.46192026138306
+    },
+    "pilot/pilot_r3/rlvr": {
+      "physical_calls": 192,
+      "successful_generations": 192,
+      "failed_attempts": 0,
+      "output_tokens": 278997,
+      "input_tokens": 15624,
+      "wall_time_s": 125.86868715286255
+    },
+    "formal/audit/base": {
+      "physical_calls": 8192,
+      "successful_generations": 8192,
+      "failed_attempts": 0,
+      "output_tokens": 7594683,
+      "input_tokens": 667200,
+      "wall_time_s": 1034.630623102188
+    },
+    "formal/audit/rlvr": {
+      "physical_calls": 8192,
+      "successful_generations": 8192,
+      "failed_attempts": 0,
+      "output_tokens": 12206928,
+      "input_tokens": 667200,
+      "wall_time_s": 1108.8796453475952
+    },
+    "formal/reference/base": {
+      "physical_calls": 8192,
+      "successful_generations": 8192,
+      "failed_attempts": 0,
+      "output_tokens": 7289421,
+      "input_tokens": 668672,
+      "wall_time_s": 1020.2655758857727
+    },
+    "formal/reference/rlvr": {
+      "physical_calls": 8192,
+      "successful_generations": 8192,
+      "failed_attempts": 0,
+      "output_tokens": 12818778,
+      "input_tokens": 668672,
+      "wall_time_s": 1143.9125592708588
+    }
+  },
+  "stops": [],
+  "interruptions": [],
+  "in_flight": null
+}

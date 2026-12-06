@@ -11,3 +11,4 @@ artifacts_deepscaler/generations/
 artifacts_deepscaler/*.parquet
 artifacts_deepscaler/*.tmp
 handoff/
+reanalysis/

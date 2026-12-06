@@ -13,8 +13,8 @@
 
 ```bash
 # 一次性设置
-my_slurm_accounts                                              # 例：torch_pr_651_general
-echo 'export SBATCH_ACCOUNT=torch_pr_651_general' >> ~/.bashrc && source ~/.bashrc
+my_slurm_accounts                                              # 例：torch_pr_XXX_XXXXX
+echo 'export SBATCH_ACCOUNT=torch_pr_XXX_XXXXX' >> ~/.bashrc && source ~/.bashrc
 myquota                                                        # home / scratch 的空间和文件数
 
 # 提交

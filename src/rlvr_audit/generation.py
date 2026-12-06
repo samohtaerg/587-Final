@@ -109,8 +109,8 @@ class Backend:
                               "the two models would stop under different rules")
 
     def _check_bos(self, tokenizer, adds_special_tokens: bool) -> None:
-        """Record whether a BOS id starts the encoded input, and refuse a prompt format that would end
-        up without BOS or with two (e.g. deepseek_r1_shared needs the tokenizer to add it)."""
+        """Record whether a BOS id starts the encoded input; raise if the prompt format would end up
+        with no BOS or with two (e.g. deepseek_r1_shared needs the tokenizer to add it)."""
         self.bos_token_id = getattr(tokenizer, "bos_token_id", None)
         fmt = self.cfg["prompt"]["format"]
         ids = list(tokenizer.encode("probe", add_special_tokens=adds_special_tokens))
@@ -151,9 +151,6 @@ class VLLMBackend(Backend):
                       generation_config="vllm")
         known = set(getattr(EngineArgs, "__dataclass_fields__", {}))
         self.dropped_engine_kwargs = sorted(k for k in kwargs if known and k not in known)
-        if "generation_config" in self.dropped_engine_kwargs:
-            # older vLLM: HF generation_config may add EOS ids; our explicit stop ids cover them (checked below)
-            pass
         self.engine_kwargs = {k: v for k, v in kwargs.items() if not known or k in known}
         self.llm = LLM(**self.engine_kwargs)
         self._SamplingParams = SamplingParams
@@ -161,8 +158,8 @@ class VLLMBackend(Backend):
         tok = self.llm.get_tokenizer()
         self.tok = tok
         self._resolve_stop_ids(tok)
-        # true: vLLM encodes the text prompt itself (with special tokens, experiment 1);
-        # false: we encode it without special tokens and pass the token ids (experiment 2)
+        # prompt.add_special_tokens true: vLLM encodes the text prompt (with special tokens);
+        # false: the prompt is encoded as written and passed as token ids
         self.add_special = add_special_tokens(self.cfg)
         self._check_bos(tok, adds_special_tokens=self.add_special)
         self.topk_disabled = SamplingParams().top_k  # this version's "disabled" sentinel (-1 or 0)
@@ -288,8 +285,8 @@ class TransformersBackend(Backend):
 
 
 class MockBackend(Backend):
-    """TEST-ONLY plumbing backend. Produces fake outputs from a hash; every record it makes is
-    stamped backend='mock' and reports refuse to present such data as LLM results."""
+    """Test backend: deterministic fake outputs from a hash. Records are stamped backend='mock'
+    and reports built from them are marked as mock data. Enabled by RLVR_AUDIT_ALLOW_MOCK=1."""
     name = "mock"
 
     def __init__(self, cfg: dict, witness_by_input: dict[str, str] | None = None):
@@ -379,9 +376,9 @@ def _record(cfg: dict, req: GenRequest, spec: dict, fp: dict, dhash: str, res: G
 def collect(cfg: dict, store: GenerationStore, ledger: CostLedger, run_key: str, pool: str, role: str,
             questions: list[dict], depth: int, model_spec: dict, backend_factory: Callable[[], Backend],
             log: Callable[[str], None] = print, deadline: float | None = None) -> dict:
-    """Generate every missing request for (pool, role). Returns a status dict; never
-    re-generates a request that already has a successful record. With `deadline` (epoch
-    seconds) no new chunk starts after that time (status 'time_budget')."""
+    """Generate every missing request for (pool, role); requests with a successful record are
+    skipped. Returns a status dict. With `deadline` (epoch seconds) no new chunk starts after
+    that time (status 'time_budget')."""
     dhash = decode_config_hash(cfg)
     max_new = int(decode_config(cfg)["max_new_tokens"])
     reqs = build_requests(cfg, pool, role, questions, model_spec, depth)

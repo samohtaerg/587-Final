@@ -3,7 +3,7 @@
 reasoning-gym's CountdownDataset seeds item ``idx`` with ``Random(dataset_seed + idx)``.
 Each pool therefore owns the seed interval [base, base + size) with
 ``base = master_seed + seed_block * SEED_BLOCK_SIZE``; intervals of different pools
-are checked to be disjoint (changing only the pool name would NOT be enough).
+are checked to be disjoint.
 """
 from __future__ import annotations
 
@@ -88,9 +88,8 @@ def check_seed_intervals(cfg: dict) -> dict:
 
 
 def generate_pool(cfg: dict, pool: str, n_questions: int | None = None) -> list[dict]:
-    """Deterministically generate a pool. Raises if any generator solution cannot be
-    expressed in the strict verifier grammar (the generation rule must then be fixed
-    before the pilot; questions are never dropped silently)."""
+    """Deterministically generate a pool. Raises if a generator solution cannot be expressed in
+    the strict verifier grammar."""
     check = check_seed_intervals(cfg)
     if not check["ok"]:
         raise ConfigError(f"question seed intervals overlap: {check}")
@@ -133,8 +132,8 @@ def generate_pool(cfg: dict, pool: str, n_questions: int | None = None) -> list[
 
 
 def duplicate_report(rows: list[dict]) -> dict:
-    """Identical prompts / question multisets across independently drawn records.
-    They are kept (iid sampling can repeat questions) and only reported."""
+    """Identical prompts / question multisets across independently drawn records (reported only;
+    iid sampling can repeat a question)."""
     by_prompt, by_question = defaultdict(list), defaultdict(list)
     for r in rows:
         by_prompt[r["prompt_hash"]].append(r["record_id"])

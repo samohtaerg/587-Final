@@ -1,0 +1,30 @@
+{
+  "created": "2026-12-05T06:09:22+00:00",
+  "caps": {
+    "max_physical_generations": 40000,
+    "max_physical_output_tokens": 700000000
+  },
+  "totals": {
+    "physical_calls": 8192,
+    "successful_generations": 8192,
+    "failed_attempts": 0,
+    "output_tokens": 68505540,
+    "input_tokens": 644096,
+    "wall_time_s": 8277.107533931732,
+    "interrupted_calls": 0,
+    "interrupted_output_tokens_upper_bound": 0
+  },
+  "by_run": {
+    "formal/reference/rlvr": {
+      "physical_calls": 8192,
+      "successful_generations": 8192,
+      "failed_attempts": 0,
+      "output_tokens": 68505540,
+      "input_tokens": 644096,
+      "wall_time_s": 8277.107533931732
+    }
+  },
+  "stops": [],
+  "interruptions": [],
+  "in_flight": null
+}

@@ -1,6 +1,4 @@
-"""Figures (four groups) and report.md. Numbers are filled in from artifacts; wording is
-kept descriptive: the reference is an estimate, replays share one bank, intervals are
-labelled approximate vs finite-sample-conservative."""
+"""Figures and report.md, built from the analysis artifacts."""
 from __future__ import annotations
 
 import json
@@ -106,7 +104,7 @@ def fig_gain_heterogeneity(ref: dict, eps: float, out: Path, mock: bool, partial
     a1.set_xlabel("observed per-question gain  d_i = q_hat_i - p_hat_i")
     a1.set_ylabel("questions")
     a1.set_title(f"Reference pool: observed d_i ({len(d)} questions, {D} rollouts/model)\n"
-                 "includes finite-rollout noise; NOT the distribution of Delta(X)", fontsize=8)
+                 "includes finite-rollout noise on top of Delta(X)", fontsize=8)
     e = ref["estimates"]
     items = [("naive\nvariance", e["naive_variance"], None, GRAY),
              ("noise\ncorrection", e["noise_correction"], None, YELLOW),

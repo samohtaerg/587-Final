@@ -1,0 +1,54 @@
+{
+  "created": "2026-12-05T02:39:33+00:00",
+  "caps": {
+    "max_physical_generations": 40000,
+    "max_physical_output_tokens": 300000000
+  },
+  "totals": {
+    "physical_calls": 512,
+    "successful_generations": 512,
+    "failed_attempts": 0,
+    "output_tokens": 4700029,
+    "input_tokens": 40160,
+    "wall_time_s": 518.0318930149078,
+    "interrupted_calls": 0,
+    "interrupted_output_tokens_upper_bound": 0
+  },
+  "by_run": {
+    "pilot/pilot/base": {
+      "physical_calls": 192,
+      "successful_generations": 192,
+      "failed_attempts": 0,
+      "output_tokens": 2054015,
+      "input_tokens": 15112,
+      "wall_time_s": 149.92037057876587
+    },
+    "pilot/pilot/rlvr": {
+      "physical_calls": 192,
+      "successful_generations": 192,
+      "failed_attempts": 0,
+      "output_tokens": 1518911,
+      "input_tokens": 15112,
+      "wall_time_s": 115.89155340194702
+    },
+    "pilot/pilot_r2/base": {
+      "physical_calls": 64,
+      "successful_generations": 64,
+      "failed_attempts": 0,
+      "output_tokens": 866423,
+      "input_tokens": 4968,
+      "wall_time_s": 170.21156358718872
+    },
+    "pilot/pilot_r2/rlvr": {
+      "physical_calls": 64,
+      "successful_generations": 64,
+      "failed_attempts": 0,
+      "output_tokens": 260680,
+      "input_tokens": 4968,
+      "wall_time_s": 82.00840544700623
+    }
+  },
+  "stops": [],
+  "interruptions": [],
+  "in_flight": null
+}

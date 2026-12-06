@@ -43,7 +43,7 @@ def per_question(kB, nB, kR, nR) -> tuple[np.ndarray, np.ndarray, np.ndarray, np
 
 
 def w_count(kB, nB, kR, nR) -> dict:
-    """Population-W estimate plus its components. Never clipped."""
+    """Population-W estimate plus its components (unclipped; it can be negative)."""
     m = len(np.atleast_1d(kB))
     if m < 2:
         return {"m": m, "valid": False, "reason": "m < 2", "mean_gain": math.nan,
@@ -66,7 +66,7 @@ def w_count(kB, nB, kR, nR) -> dict:
 
 
 def w_fixed_panel(kB, nB, kR, nR) -> dict:
-    """Finite-population variance over the m drawn questions (NOT the experiment's target)."""
+    """Finite-population variance over the m drawn questions (fixed-panel target)."""
     m = len(np.atleast_1d(kB))
     if m < 2:
         return {"fixed_panel_valid": False}

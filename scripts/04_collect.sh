@@ -55,7 +55,7 @@ else
   POOLS="audit reference"; LANE_ARGS=()
   FILES=("$ARTIFACTS"/generations/audit/*.jsonl "$ARTIFACTS"/generations/reference/*.jsonl)
 fi
-count_records() {  # never fails, also before the first formal file exists
+count_records() {  # 0 before the first formal file exists
   local n=0 f
   for f in "${FILES[@]}"; do
     [ -f "$f" ] && n=$(( n + $(wc -l < "$f") ))

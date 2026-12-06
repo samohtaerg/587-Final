@@ -1,0 +1,16 @@
+{
+  "rounds": [
+    {
+      "pool": "pilot",
+      "task_config_hash": "3c05137305fe4af50cfd322619342beb85eba126e7c01aa19ca6f0c1e55c8d4b",
+      "max_new_tokens": 4096,
+      "time": "2026-12-03T23:46:40+00:00"
+    },
+    {
+      "pool": "pilot_r3",
+      "task_config_hash": "fa858aa1d325c572c15ace5b57f4d252b4fd0d0b16eb45684078080dd58ba4db",
+      "max_new_tokens": 4096,
+      "time": "2026-12-04T00:19:50+00:00"
+    }
+  ]
+}

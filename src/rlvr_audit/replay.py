@@ -3,15 +3,14 @@
 A design only ever sees record_ids (in a seed-determined random order) and must submit
 its complete request list - (record_id, depth) per question - in ONE call before any
 correctness, length or reference information is revealed. The access object enforces:
-  * only the bank's own pool is reachable (the reference pool is never loaded here),
-  * no record appears twice (across pairs or scales) within one design run,
-  * every generation record is consumed at most once,
-  * the logical budget (2 models x depth per question) is never exceeded.
+  * only the bank's own pool is loaded (the reference pool is outside it),
+  * each record appears at most once (across pairs and scales) within one design run,
+  * each generation record is consumed at most once,
+  * the logical budget (2 models x depth per question) is respected.
 Different designs in the same replay share the question order and rollout orders, which
 makes them paired comparisons; each design separately obeys its own budget.
 
-The many replays all reuse ONE collected bank: they describe conditional variability
-given that bank, not independent LLM experiments.
+All replays reuse one collected bank, so their spread is variability conditional on that bank.
 """
 from __future__ import annotations
 

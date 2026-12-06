@@ -1,0 +1,14 @@
+{
+  "base": {
+    "role": "base",
+    "model_id": "Qwen/Qwen3-4B-Base",
+    "revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539",
+    "tokenizer_revision": "906bfd4b4dc7f14ee4320094d8b41684abff8539"
+  },
+  "rlvr": {
+    "role": "rlvr",
+    "model_id": "Thinking-Space/Qwen3-4B-Base-GRPO",
+    "revision": "1f3b2966edfb75f2f98a00617588c1f748088422",
+    "tokenizer_revision": "1f3b2966edfb75f2f98a00617588c1f748088422"
+  }
+}

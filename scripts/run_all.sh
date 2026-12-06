@@ -22,7 +22,7 @@ if [ -n "${SLURM_JOB_ID:-}" ]; then
   exit 2
 fi
 command -v sbatch >/dev/null 2>&1 || { echo "ERROR: sbatch not found; run this on a Torch login node." >&2; exit 2; }
-[ -n "${SBATCH_ACCOUNT:-}" ] || { echo "ERROR: SBATCH_ACCOUNT is not set (README section 1)." >&2; exit 2; }
+[ -n "${SBATCH_ACCOUNT:-}" ] || { echo "ERROR: SBATCH_ACCOUNT is not set (see 'Cluster setup' in README.md)." >&2; exit 2; }
 
 if [ ! -f "$FROZEN_CONFIG" ]; then
   cat <<MSG

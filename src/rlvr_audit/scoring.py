@@ -1,4 +1,4 @@
-"""Score raw generations with the versioned verifier. Raw records are never modified."""
+"""Score raw generations with the versioned verifier."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -45,7 +45,7 @@ def score_all(cfg: dict, paths: Paths, log=print) -> pd.DataFrame:
                              version=version)
                 row.update(correct=float(res.correct), failure_reason=res.failure_reason,
                            failure_detail=res.failure_detail, extracted_expression=res.extracted_expression)
-            else:  # a failed request is missing data, never a wrong answer
+            else:  # a failed request is missing data
                 row.update(correct=None, failure_reason=None, failure_detail="request_failed",
                            extracted_expression=None)
             new_rows.append(row)

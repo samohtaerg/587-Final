@@ -1,0 +1,38 @@
+{
+  "created": "2026-12-05T06:06:02+00:00",
+  "caps": {
+    "max_physical_generations": 40000,
+    "max_physical_output_tokens": 700000000
+  },
+  "totals": {
+    "physical_calls": 8448,
+    "successful_generations": 8192,
+    "failed_attempts": 0,
+    "output_tokens": 126646244,
+    "input_tokens": 644096,
+    "wall_time_s": 15211.029047250748,
+    "interrupted_calls": 256,
+    "interrupted_output_tokens_upper_bound": 8388608
+  },
+  "by_run": {
+    "formal/reference/base": {
+      "physical_calls": 8192,
+      "successful_generations": 8192,
+      "failed_attempts": 0,
+      "output_tokens": 126646244,
+      "input_tokens": 644096,
+      "wall_time_s": 15211.029047250748
+    }
+  },
+  "stops": [],
+  "interruptions": [
+    {
+      "run": "formal/reference/base",
+      "n_requests": 256,
+      "max_new_tokens": 32768,
+      "started": "2026-12-05T08:46:17+00:00",
+      "settled": "2026-12-05T08:59:49+00:00"
+    }
+  ],
+  "in_flight": null
+}

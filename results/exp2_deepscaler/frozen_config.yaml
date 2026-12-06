@@ -1,0 +1,227 @@
+experiment:
+  name: rlvr_countdown_heterogeneity_deepscaler
+  master_seed: 20261203
+  alpha: 0.05
+  epsilon_primary: 0.1
+  epsilon_sensitivity:
+  - 0.05
+  - 0.15
+  - 0.2
+  max_physical_generations: 40000
+  max_physical_output_tokens: 700000000
+models:
+  base:
+    model_id: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+    revision: ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562
+    tokenizer_revision: ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562
+  rlvr:
+    model_id: agentica-org/DeepScaleR-1.5B-Preview
+    revision: e3f524ce413a296b4d388e7560dd5c82c1c56725
+    tokenizer_revision: e3f524ce413a296b4d388e7560dd5c82c1c56725
+    claimed_base_model: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+    readme_keywords:
+    - DeepSeek-R1-Distill-Qwen-1.5B
+    - GRPO
+    - DeepScaleR
+    - AIME
+task:
+  name: countdown
+  min_numbers: 3
+  max_numbers: 4
+  min_value: 1
+  max_value: 100
+  min_target: 1
+  max_target: 100
+  operators:
+  - +
+  - '-'
+  - '*'
+  - /
+  shuffle: true
+prompt:
+  format: deepseek_r1_shared_bos
+  add_special_tokens: false
+  template: 'Use each of the following numbers exactly once to make the target.
+
+    Numbers: {numbers}
+
+    Target: {target}
+
+    Allowed operations: +, -, *, /, and parentheses.
+
+    Do not introduce any other numbers.
+
+    Please reason step by step, and put your final answer (the expression only) within \boxed{{}}.'
+generation:
+  temperature: 0.6
+  top_p: 0.95
+  top_k: -1
+  min_p: 0.0
+  repetition_penalty: 1.0
+  frequency_penalty: 0.0
+  presence_penalty: 0.0
+  max_new_tokens_initial: 16384
+  max_new_tokens_candidates:
+  - 4096
+  - 8192
+  - 16384
+  - 32768
+  max_new_tokens: 32768
+  samples_per_request: 1
+  stop_strings: []
+  stop_token_strings:
+  - <｜end▁of▁sentence｜>
+  - <｜User｜>
+  skip_special_tokens: true
+engine:
+  backend: vllm
+  dtype: bfloat16
+  gpu_memory_utilization: 0.9
+  tensor_parallel_size: 1
+  max_num_seqs: 256
+  enable_prefix_caching: false
+  max_prompt_tokens: 512
+  chunk_size: 256
+  max_retries: 2
+verifier:
+  version: countdown-boxed-v5
+  allow_unary_minus: false
+pools:
+  pilot:
+    questions: 24
+    depth_per_model: 8
+    seed_block: 1
+  pilot_r2:
+    questions: 8
+    depth_per_model: 8
+    seed_block: 2
+  pilot_r3:
+    questions: 24
+    depth_per_model: 8
+    seed_block: 3
+  audit:
+    questions: 256
+    depth_per_model: 32
+    seed_block: 10
+  reference:
+    questions: 128
+    depth_per_model: 64
+    seed_block: 20
+replay:
+  budgets:
+  - 256
+  - 512
+  - 1024
+  - 2048
+  uniform_depths:
+  - 4
+  - 8
+  - 16
+  - 32
+  uniform_primary_depth: 8
+  repeats: 200
+  bootstrap_replicates: 1000
+  small_sample_units: 20
+multiscale:
+  thresholds:
+  - 0.1
+  - 0.2
+  - 0.4
+  depths_per_model:
+  - 32
+  - 8
+  - 4
+  budget_allocation: equal_generations_per_scale
+  h_grid:
+  - 0.01
+  - 0.02
+  - 0.04
+  - 0.08
+  - 0.16
+  - 0.32
+  - 0.64
+  - 1.28
+  - 2.0
+control:
+  uniform_depths:
+  - 4
+  - 8
+  - 16
+  multiscale_depths_per_model:
+  - 16
+  - 8
+  - 4
+  repeats: 200
+estimates:
+  assumed_mean_output_tokens: 4000
+  assumed_output_tokens_per_second: 20000
+  assumed_bytes_per_output_token: 4.0
+paths:
+  artifacts: artifacts_deepscaler
+  frozen_name: frozen_deepscaler.yaml
+resolved:
+  generator:
+    generator: reasoning_gym.games.countdown.CountdownDataset
+    reasoning_gym_version: 0.1.25
+    countdown_source_sha256: 349cd7042a92a8b598954f4e2e771d4d4eb0ac18f81ac4a91f1c4e765ed15321
+    config_fields:
+    - max_numbers
+    - max_target
+    - max_value
+    - min_numbers
+    - min_target
+    - min_value
+    - operators
+    - seed
+    - shuffle
+    - size
+    seed_scheme: random.Random(dataset_seed + idx)
+    install_source: null
+  verifier_version: countdown-boxed-v5
+  stop_token_ids:
+  - 151643
+  - 151644
+  pilot_rounds_used:
+  - pilot_r2
+  pilot_summary_sha256:
+    pilot: b816c8f66124f2e06e68b7cd3b8ab24898c708034a92ccacbda4baff4f4c21cf
+    pilot_r2: ebcc6dfd911eb066a84ca6d93c8fb4f95ebc2c23d946cf90eb529a315035f6ad
+  budget_projection:
+    pilot_mean_output_tokens:
+      base: 13537.859375
+      rlvr: 4073.125
+    projected_formal_output_tokens: 288538368.0
+    projected_formal_generations: 32768
+    spent_so_far:
+      physical_calls: 512
+      successful_generations: 512
+      failed_attempts: 0
+      output_tokens: 4700029
+      input_tokens: 40160
+      wall_time_s: 518.0318930149078
+      interrupted_calls: 0
+      interrupted_output_tokens_upper_bound: 0
+    cap_output_tokens: 700000000
+    cap_generations: 40000
+    projected_to_exceed_caps: false
+  question_seed_intervals:
+    pilot:
+    - 21261203
+    - 21261227
+    pilot_r2:
+    - 22261203
+    - 22261211
+    pilot_r3:
+    - 23261203
+    - 23261227
+    audit:
+    - 30261203
+    - 30261459
+    reference:
+    - 40261203
+    - 40261331
+freeze:
+  freeze_hash: 5f592fdecb10e4e9487d23dbe7d8d483a02ff6d6a4a7329f712d7641ed5f7f22
+  frozen_at: '2026-12-05T06:02:33+00:00'
+  source_config: configs/deepscaler_countdown.yaml
+  source_config_sha256: 09960d2e9d4433e69add8b86045d7748384596d5a76f286b7fd2422d4c17be64

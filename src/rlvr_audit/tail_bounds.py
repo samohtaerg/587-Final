@@ -1,4 +1,4 @@
-"""Conservative tail-based interval for W (no point estimate is produced).
+"""Conservative tail-based interval for W.
 
 For scale j (threshold a_j, depth n_j per question per model, M_j pairs):
   Z_ij = 1{|T_hat_ij| > a_j},  K_j = sum_i Z_ij,  z_j = P(|T_hat_j| > a_j)
@@ -10,7 +10,7 @@ for every pre-specified h simultaneously on the CP event. The monotone envelopes
   L(t) = max(0, {l_j - beta_j(h) : t <= a_j - h}),  U(t) = min(1, {u_j + beta_j(h) : t >= a_j + h})
 are integrated exactly: W = 1/2 E[T^2] = 1/2 int_0^2 2t A(t) dt, so a constant c on
 [s, t] contributes c (t^2 - s^2) / 2.
-Breakpoints outside [0, 2] are used by their definition (never clipped into range).
+Breakpoints outside [0, 2] are used as defined.
 """
 from __future__ import annotations
 
@@ -54,7 +54,6 @@ class TailInterval:
     diagnostics: dict = field(default_factory=dict)
     method: str = "tail_multiscale"
     scope: str = "finite_sample_conservative"
-    point_estimate: None = None  # deliberately absent: the true tail is unknown
 
 
 def _constraints(scales, h_grid, alpha, cp_override=None):

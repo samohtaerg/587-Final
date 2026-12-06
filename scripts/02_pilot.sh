@@ -12,8 +12,8 @@
 # physical budget). Experiment 2:  EXP=deepscaler sbatch --constraint=h200 scripts/02_pilot.sh
 # About 5-10 minutes of GPU time; 29 minutes + preemption=yes gives a short queue (see 04_collect.sh).
 # Submit with a GPU type, e.g.:  sbatch --constraint=h200 scripts/02_pilot.sh
-# Extra round (e.g. truncation > 5%):  PILOT_ROUND=2 PILOT_MAX_NEW_TOKENS=8192 sbatch scripts/02_pilot.sh
-# After the single allowed difficulty change:  PILOT_ROUND=3 sbatch scripts/02_pilot.sh
+# Further rounds draw new questions (pools pilot_r2, pilot_r3), optionally with another token cap:
+#   PILOT_ROUND=2 PILOT_MAX_NEW_TOKENS=8192 sbatch scripts/02_pilot.sh
 ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 [ -f "$ROOT/scripts/env.sh" ] || { echo "ERROR: run or submit from the project root (cd 587-Final first). Got: $ROOT" >&2; exit 2; }
 source "$ROOT/scripts/env.sh"

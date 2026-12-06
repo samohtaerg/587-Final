@@ -1,15 +1,15 @@
-"""Build one handoff zip: the code at git HEAD plus each experiment's results.
+"""Package results: export them into the repository, or build one zip with code and results.
 
 Layout of the zip
-  HANDOFF.md                     docs/HANDOFF.md: what the project is, results, how to reproduce
+  README.md                      the repository README
   MANIFEST.txt                   build info, git commit, frozen-config hashes, sha256 of every member
-  code/                          `git archive HEAD` (tracked files only; uncommitted edits are not in it)
+  code/                          `git archive HEAD` (tracked files)
   results/<label>/               one folder per experiment: the artifacts folder without raw outputs
-                                 and without the preflight checks, plus frozen_config.yaml and RAW_DATA.tsv
-  logs/                          only with include_logs=True: the project's logs/ folder, files <= 20 MB
+                                 and preflight checks, plus frozen_config.yaml and RAW_DATA.tsv
+  logs/                          with include_logs=True: the project's logs/ folder, files <= 20 MB
 
-Raw generations (artifacts*/generations/, several GB) stay on the cluster. RAW_DATA.tsv lists every
-raw file with its size, line count and sha256, so a copy can be checked against the handoff.
+Raw generations (artifacts*/generations/, several GB) stay with the artifacts. RAW_DATA.tsv lists
+every raw file with its size, line count and sha256.
 """
 from __future__ import annotations
 
@@ -24,10 +24,10 @@ from pathlib import Path
 import yaml
 
 RAW_DIR = "generations"
-SKIP_DIRS = ("preflight",)          # environment checks, not results
+SKIP_DIRS = ("preflight",)          # environment checks
 SKIP_SUFFIXES = (".tmp",)
 MAX_LOG_BYTES = 20 * 1024 * 1024
-FALLBACK_CODE = ("src", "tests", "scripts", "configs", "docs", "README.md", "STATUS.md", "pyproject.toml",
+FALLBACK_CODE = ("src", "tests", "scripts", "configs", "docs", "README.md", "pyproject.toml",
                  ".gitignore", ".gitattributes")
 
 
@@ -80,9 +80,9 @@ def _code_members(root: Path) -> tuple[list[tuple[str, bytes]], dict]:
 
 
 def result_files(project_root: Path, label: str, cfg_path: Path) -> tuple[list[tuple[str, bytes]], dict]:
-    """(path inside results/<label>/, bytes) for one experiment, and a summary. Raw outputs are left
-    out and listed in RAW_DATA.tsv with size, line count and sha256; preflight checks and temporary
-    or lock files are left out."""
+    """(path inside results/<label>/, bytes) for one experiment, and a summary. Raw outputs are
+    listed in RAW_DATA.tsv with size, line count and sha256; preflight checks, temporary files and
+    lock directories are skipped."""
     root = Path(project_root).resolve()
     cfg_path = Path(cfg_path)
     if not cfg_path.is_absolute():
@@ -115,8 +115,8 @@ def result_files(project_root: Path, label: str, cfg_path: Path) -> tuple[list[t
 
 
 def export_results(project_root: Path, experiments: dict[str, Path], out_dir: Path) -> dict:
-    """Write results/<label>/... to disk (e.g. into the repository, to commit and push from the cluster).
-    Each experiment folder is replaced as a whole, so files removed upstream do not linger."""
+    """Write results/<label>/... to disk, e.g. into the repository. Each experiment folder is
+    replaced as a whole."""
     import shutil
     out_dir = Path(out_dir)
     summary = {}
@@ -147,9 +147,9 @@ def build_handoff(project_root: Path, experiments: dict[str, Path], out: Path,
             z.writestr(arc, data)
             rows.append((arc, _sha256_bytes(data), len(data)))
 
-        doc = Path(handoff_doc) if handoff_doc else root / "docs" / "HANDOFF.md"
+        doc = Path(handoff_doc) if handoff_doc else root / "README.md"
         if doc.exists():
-            put("HANDOFF.md", doc.read_bytes())
+            put("README.md", doc.read_bytes())
 
         code, code_info = _code_members(root)
         summary["code"] = {**code_info, "files": len(code)}

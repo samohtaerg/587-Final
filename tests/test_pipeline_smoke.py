@@ -1,7 +1,7 @@
-"""End-to-end plumbing test with the TEST-ONLY mock backend in a temporary directory.
+"""End-to-end plumbing test with the mock backend in a temporary directory.
 
-It checks wiring (freeze hash, resume, scoring, replay isolation, report stamping); its
-numbers mean nothing and it never writes into the project's artifacts/ folder."""
+It checks wiring (freeze hash, resume, scoring, replay isolation, report stamping); the numbers
+it produces carry no meaning."""
 import json
 from pathlib import Path
 
@@ -73,7 +73,7 @@ def test_full_pipeline_with_mock_backend(smoke):
                                                      "conservative_pair_interval", "tail_multiscale"}
     assert (rep["budget_used"] <= rep["budget_requested"]).all()
     cons = pd.read_parquet(art / "replay_consumption.parquet")
-    assert all(r.startswith("audit-") for r in cons["record_id"])   # the reference pool is never read
+    assert all(r.startswith("audit-") for r in cons["record_id"])   # only the audit pool is read
     ctrl = pd.read_parquet(art / "control_results.parquet")
     assert set(ctrl["bank_label"].dropna()) == {"control_base", "control_rlvr"}
     assert not ctrl["design"].isin(["uniform_n32", "multidepth"]).any()

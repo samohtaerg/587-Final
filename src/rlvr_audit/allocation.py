@@ -92,8 +92,8 @@ def uniform_allocation(budget: int, depth: int, pool_questions: int, pool_depth:
 
 def multidepth_allocation(budget: int, depths: list[int], thresholds: list[float] | None,
                           pool_questions: int, pool_depth: int, design: str = "multidepth") -> Allocation:
-    """Equal generation budget per scale: M_j = floor(B / (J * 4 n_j)). Leftover budget is not
-    re-spent. If any M_j == 0 the whole design is infeasible (no scale is silently dropped)."""
+    """Equal generation budget per scale: M_j = floor(B / (J * 4 n_j)); leftover budget stays unused.
+    The design is infeasible if any M_j == 0."""
     J = len(depths)
     thresholds = list(thresholds) if thresholds is not None else [None] * J
     if len(thresholds) != J:

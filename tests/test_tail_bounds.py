@@ -53,7 +53,6 @@ def test_envelopes_monotone_and_interval_inside_unit():
     grid = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.0]
     ti = tail_interval(scales, grid, 0.05)
     assert 0.0 <= ti.low <= ti.high <= 1.0
-    assert ti.point_estimate is None
     segs = ti.diagnostics["segments"]
     Ls = [s["L"] for s in segs]
     Us = [s["U"] for s in segs]

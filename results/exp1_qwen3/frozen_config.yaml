@@ -1,0 +1,226 @@
+experiment:
+  name: rlvr_countdown_heterogeneity
+  master_seed: 20261203
+  alpha: 0.05
+  epsilon_primary: 0.1
+  epsilon_sensitivity:
+  - 0.05
+  - 0.15
+  - 0.2
+  max_physical_generations: 40000
+  max_physical_output_tokens: 50000000
+models:
+  base:
+    model_id: Qwen/Qwen3-4B-Base
+    revision: 906bfd4b4dc7f14ee4320094d8b41684abff8539
+    tokenizer_revision: 906bfd4b4dc7f14ee4320094d8b41684abff8539
+  rlvr:
+    model_id: Thinking-Space/Qwen3-4B-Base-GRPO
+    revision: 1f3b2966edfb75f2f98a00617588c1f748088422
+    tokenizer_revision: 1f3b2966edfb75f2f98a00617588c1f748088422
+    claimed_base_model: Qwen/Qwen3-4B-Base
+task:
+  name: countdown
+  min_numbers: 3
+  max_numbers: 4
+  min_value: 1
+  max_value: 100
+  min_target: 1
+  max_target: 100
+  operators:
+  - +
+  - '-'
+  - '*'
+  - /
+  shuffle: true
+prompt:
+  format: chatml_shared
+  template: 'Use each of the following numbers exactly once to make the target.
+
+    Numbers: {numbers}
+
+    Target: {target}
+
+    Allowed operations: +, -, *, /, and parentheses.
+
+    Do not introduce any other numbers.
+
+    You may explain your reasoning, but your last non-empty line must be:
+
+    FINAL: <expression>'
+generation:
+  temperature: 0.7
+  top_p: 1.0
+  top_k: -1
+  min_p: 0.0
+  repetition_penalty: 1.0
+  frequency_penalty: 0.0
+  presence_penalty: 0.0
+  max_new_tokens_initial: 4096
+  max_new_tokens_candidates:
+  - 2048
+  - 4096
+  - 8192
+  max_new_tokens: 4096
+  samples_per_request: 1
+  stop_strings:
+  - '
+
+    Use each of the following numbers'
+  stop_token_strings:
+  - <|im_end|>
+  - <|endoftext|>
+  - <|im_start|>
+  skip_special_tokens: true
+engine:
+  backend: vllm
+  dtype: bfloat16
+  gpu_memory_utilization: 0.9
+  tensor_parallel_size: 1
+  max_num_seqs: 256
+  enable_prefix_caching: false
+  max_prompt_tokens: 512
+  chunk_size: 256
+  max_retries: 2
+verifier:
+  version: countdown-strict-v3
+  allow_unary_minus: false
+pools:
+  pilot:
+    questions: 24
+    depth_per_model: 8
+    seed_block: 1
+  pilot_r2:
+    questions: 8
+    depth_per_model: 8
+    seed_block: 2
+  pilot_r3:
+    questions: 24
+    depth_per_model: 8
+    seed_block: 3
+  audit:
+    questions: 256
+    depth_per_model: 32
+    seed_block: 10
+  reference:
+    questions: 128
+    depth_per_model: 64
+    seed_block: 20
+replay:
+  budgets:
+  - 256
+  - 512
+  - 1024
+  - 2048
+  uniform_depths:
+  - 4
+  - 8
+  - 16
+  - 32
+  uniform_primary_depth: 8
+  repeats: 200
+  bootstrap_replicates: 1000
+  small_sample_units: 20
+multiscale:
+  thresholds:
+  - 0.1
+  - 0.2
+  - 0.4
+  depths_per_model:
+  - 32
+  - 8
+  - 4
+  budget_allocation: equal_generations_per_scale
+  h_grid:
+  - 0.01
+  - 0.02
+  - 0.04
+  - 0.08
+  - 0.16
+  - 0.32
+  - 0.64
+  - 1.28
+  - 2.0
+control:
+  uniform_depths:
+  - 4
+  - 8
+  - 16
+  multiscale_depths_per_model:
+  - 16
+  - 8
+  - 4
+  repeats: 200
+estimates:
+  assumed_mean_output_tokens: 1200
+  assumed_output_tokens_per_second: 2000
+  assumed_bytes_per_output_token: 4.5
+paths:
+  artifacts: artifacts
+resolved:
+  generator:
+    generator: reasoning_gym.games.countdown.CountdownDataset
+    reasoning_gym_version: 0.1.25
+    countdown_source_sha256: 349cd7042a92a8b598954f4e2e771d4d4eb0ac18f81ac4a91f1c4e765ed15321
+    config_fields:
+    - max_numbers
+    - max_target
+    - max_value
+    - min_numbers
+    - min_target
+    - min_value
+    - operators
+    - seed
+    - shuffle
+    - size
+    seed_scheme: random.Random(dataset_seed + idx)
+    install_source: null
+  verifier_version: countdown-strict-v3
+  stop_token_ids:
+  - 151645
+  - 151643
+  - 151644
+  pilot_rounds_used:
+  - pilot_r3
+  pilot_summary_sha256:
+    pilot: 8f46565c8d95808c78dbb60b897c5fc2bc9340757136f834f03c6afc38463101
+    pilot_r3: 20802359389b029246470960389a9ee27401326aca61294b7ac099db7ec296c4
+  budget_projection:
+    pilot_mean_output_tokens:
+      base: 757.890625
+      rlvr: 1453.109375
+    projected_formal_output_tokens: 36225024.0
+    projected_formal_generations: 32768
+    spent_so_far:
+      physical_calls: 768
+      successful_generations: 768
+      failed_attempts: 0
+      output_tokens: 1181518
+      input_tokens: 64912
+      wall_time_s: 318.0380325317383
+      interrupted_calls: 0
+      interrupted_output_tokens_upper_bound: 0
+    cap_output_tokens: 50000000
+    cap_generations: 40000
+    projected_to_exceed_caps: false
+  question_seed_intervals:
+    pilot:
+    - 21261203
+    - 21261227
+    pilot_r2:
+    - 22261203
+    - 22261211
+    pilot_r3:
+    - 23261203
+    - 23261227
+    audit:
+    - 30261203
+    - 30261459
+    reference:
+    - 40261203
+    - 40261331
+freeze:
+  freeze_hash: b24948b839d6eaf821b87c789b5c26f3989cef8bd38ffabbccc855b94b6922e1
+  frozen_at: '2026-12-04T02:15:08+00:00'
+  source_config: configs/countdown_default.yaml
+  source_config_sha256: 991b556ceeb325105805818295bcecf1dfb55262546d7198fe24b8f6ad71916a

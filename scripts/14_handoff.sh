@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# One handoff zip for writing the paper: the code at git HEAD and both experiments' results
-# (reports, figures, tables, per-rollout scores, failure analysis, manifests, pilot decisions,
-# frozen configs). Raw generations stay here; RAW_DATA.tsv in each results folder lists them with
-# sha256. Login node, under a minute.
+# One zip with the code at git HEAD and both experiments' results (reports, figures, tables,
+# per-rollout scores, failure analysis, manifests, pilot decisions, frozen configs). Raw generations
+# are listed with sha256 in RAW_DATA.tsv of each results folder. Login node, under a minute.
 #   bash scripts/14_handoff.sh
 #   WITH_LOGS=1 bash scripts/14_handoff.sh     # also the Slurm job logs
-# Copy it back (PowerShell):
-#   scp ac10374@login.torch.hpc.nyu.edu:587-Final/handoff/<file>.zip .
+# Copy it to your machine:
+#   scp <netid>@login.torch.hpc.nyu.edu:587-Final/handoff/<file>.zip .
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/scripts/env.sh"
 OUT="handoff/rlvr-audit-handoff-$(date +%Y%m%d).zip"

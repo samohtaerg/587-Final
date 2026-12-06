@@ -23,8 +23,8 @@ class DuplicateGenerationError(RuntimeError):
 
 
 class GenerationStore:
-    """One JSONL file per (pool, model role). Records are never rewritten; a request that
-    failed earlier and later succeeds simply gets an additional line."""
+    """One append-only JSONL file per (pool, model role). A request that failed and later
+    succeeds gets an additional line."""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -102,9 +102,8 @@ def lane_ledger_paths(main_path: Path) -> list[Path]:
 
 
 def combined_costs(main_path: Path, caps: dict | None = None) -> dict:
-    """The main ledger plus every lane ledger, summed (for the report and the analysis job).
-    Pass the frozen config's caps: a ledger file stores the caps in force when it was created
-    (the pilot ledger of experiment 2 still says 300M tokens; the frozen cap is 700M)."""
+    """The main ledger plus every lane ledger, summed. `caps` (from the frozen config) replaces the
+    caps stored in the files, which record the caps in force when each file was written."""
     files = [p for p in [Path(main_path), *lane_ledger_paths(main_path)] if p.exists()]
     out = {"files": [p.name for p in files], "totals": {}, "by_run": {}, "stops": [], "interruptions": [],
            "caps": dict(caps) if caps else {}}
@@ -144,7 +143,7 @@ class CostLedger:
             "by_run": {},
             "stops": [],
         }
-        # keys added later; older ledgers (e.g. from the pilot) get them with zero values
+        # defaults for keys that older ledger files lack
         self.data["totals"].setdefault("interrupted_calls", 0)
         self.data["totals"].setdefault("interrupted_output_tokens_upper_bound", 0)
         self.data.setdefault("interruptions", [])
@@ -154,7 +153,7 @@ class CostLedger:
         self._settle_interrupted()
 
     def _settle_interrupted(self) -> None:
-        """A chunk that was started but never recorded (job killed mid-chunk) is charged at its
+        """A chunk that was started and not recorded (job killed mid-chunk) is charged at its
         upper bound: every request counts as a call and as max_new_tokens output tokens."""
         fl = self.data.get("in_flight")
         if not fl:

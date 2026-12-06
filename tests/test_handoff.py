@@ -14,8 +14,7 @@ def _project(tmp_path, with_git):
     root = tmp_path / "proj"
     (root / "src" / "pkg").mkdir(parents=True)
     (root / "src" / "pkg" / "a.py").write_text("x = 1\n")
-    (root / "docs").mkdir()
-    (root / "docs" / "HANDOFF.md").write_text("# Handoff\n")
+    (root / "README.md").write_text("# Project\n")
     (root / "configs").mkdir()
     for label in ("one", "two"):
         art = root / f"artifacts_{label}"
@@ -50,7 +49,7 @@ def test_handoff_zip(tmp_path, with_git):
                              "exp_two": "configs/frozen_two.yaml"}, out)
     with zipfile.ZipFile(out) as z:
         names = set(z.namelist())
-        assert {"HANDOFF.md", "MANIFEST.txt", "code/src/pkg/a.py", "results/exp_one/report.md",
+        assert {"README.md", "MANIFEST.txt", "code/src/pkg/a.py", "results/exp_one/report.md",
                 "results/exp_one/figures/f.png", "results/exp_one/frozen_config.yaml",
                 "results/exp_two/RAW_DATA.tsv"} <= names
         assert not any("generations/" in n for n in names)               # raw outputs stay on the cluster

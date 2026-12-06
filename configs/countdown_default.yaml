@@ -1,7 +1,6 @@
-# Default (pre-freeze) configuration for the within-task RLVR heterogeneity audit.
-# `freeze` copies this file to configs/frozen.yaml, fills in resolved fields
-# (model SHAs, stop-token ids, chosen max_new_tokens, ...) and adds a freeze hash.
-# Do not edit frozen.yaml by hand: `collect` refuses to run if its hash does not match.
+# Experiment 1 (EXP=qwen3, the default): Qwen3-4B-Base vs Thinking-Space/Qwen3-4B-Base-GRPO.
+# `freeze` copies this file to configs/frozen.yaml, fills in resolved fields (stop-token ids,
+# chosen max_new_tokens, ...) and adds a freeze hash, which `collect` checks.
 
 experiment:
   name: rlvr_countdown_heterogeneity
@@ -15,17 +14,15 @@ experiment:
 models:
   base:
     model_id: Qwen/Qwen3-4B-Base
-    revision: null            # resolved to a commit SHA at pilot time and pinned at freeze
-    tokenizer_revision: null  # defaults to the model revision
+    revision: 906bfd4b4dc7f14ee4320094d8b41684abff8539   # commit used for the reported results; null = latest
+    tokenizer_revision: 906bfd4b4dc7f14ee4320094d8b41684abff8539
   rlvr:
     model_id: Thinking-Space/Qwen3-4B-Base-GRPO
-    revision: null
-    tokenizer_revision: null
-    claimed_base_model: Qwen/Qwen3-4B-Base   # lineage claim to re-check in preflight
+    revision: 1f3b2966edfb75f2f98a00617588c1f748088422
+    tokenizer_revision: 1f3b2966edfb75f2f98a00617588c1f748088422
+    claimed_base_model: Qwen/Qwen3-4B-Base   # lineage checked in preflight
 
 task:
-  # Pilot round 1 (4-6 numbers, target 1-1000): base 2/192 and RLVR 29/192 correct even under
-  # verifier v2, 6-number questions ~0 for both. The single allowed difficulty change:
   name: countdown
   min_numbers: 3
   max_numbers: 4
@@ -34,12 +31,10 @@ task:
   min_target: 1
   max_target: 100
   operators: ["+", "-", "*", "/"]
-  shuffle: true               # reasoning-gym default; recorded explicitly
+  shuffle: true
 
 prompt:
-  # chatml_shared: one fixed ChatML-style string built by this code (not by either
-  #                tokenizer's chat template), identical for both models.
-  # plain:         the raw prompt text followed by a blank line.
+  # chatml_shared: one ChatML-style string built by this code, identical for both models.
   format: chatml_shared
   template: |-
     Use each of the following numbers exactly once to make the target.
@@ -62,35 +57,32 @@ generation:
   max_new_tokens_candidates: [2048, 4096, 8192]
   max_new_tokens: null        # set by `freeze`
   samples_per_request: 1
-  # Stop when the model starts writing a new problem (pilot round 1: the base model did this in
-  # 78/192 outputs, running to the token cap). It never fires on an echo at position 0.
+  # Stop when the model starts writing a new problem (an echo at position 0 does not stop it).
   stop_strings: ["\nUse each of the following numbers"]
-  stop_token_strings: ["<|im_end|>", "<|endoftext|>", "<|im_start|>"]   # resolved to ids; must match across tokenizers
+  stop_token_strings: ["<|im_end|>", "<|endoftext|>", "<|im_start|>"]   # resolved to ids per tokenizer
   skip_special_tokens: true
 
 engine:
-  backend: vllm               # vllm | transformers   (mock is test-only)
+  backend: vllm               # vllm | transformers
   dtype: bfloat16
   gpu_memory_utilization: 0.90
   tensor_parallel_size: 1
   max_num_seqs: 256
   enable_prefix_caching: false
   max_prompt_tokens: 512
-  chunk_size: 256             # requests per durable write (~2-3 min on one GPU; keeps 29-min jobs safe)
+  chunk_size: 256             # requests per write to disk
   max_retries: 2
 
 verifier:
-  # countdown-strict-v3: FINAL on the last line required (spec rule) + presentation wrappers,
-  #   unmatched delimiters and one trailing junk word tolerated. Recommended.
-  # countdown-boxed-v3: additionally accepts a closing \boxed{...} answer without FINAL.
-  # Compare on pilot data with:  python -m rlvr_audit compare-verifiers --config ... --pool pilot_r3
+  # countdown-strict-v3: "FINAL: <expression>" on the last line, presentation wrappers removed.
+  # Rules in src/rlvr_audit/verifier.py.
   version: countdown-strict-v3
   allow_unary_minus: false
 
 pools:
   pilot:     {questions: 24,  depth_per_model: 8,  seed_block: 1}
-  pilot_r2:  {questions: 8,   depth_per_model: 8,  seed_block: 2}   # extra pilot round (e.g. 8192 test)
-  pilot_r3:  {questions: 24,  depth_per_model: 8,  seed_block: 3}   # re-pilot after the single allowed difficulty change
+  pilot_r2:  {questions: 8,   depth_per_model: 8,  seed_block: 2}
+  pilot_r3:  {questions: 24,  depth_per_model: 8,  seed_block: 3}
   audit:     {questions: 256, depth_per_model: 32, seed_block: 10}
   reference: {questions: 128, depth_per_model: 64, seed_block: 20}
 
@@ -110,11 +102,11 @@ multiscale:
 
 control:
   uniform_depths: [4, 8, 16]
-  multiscale_depths_per_model: [16, 8, 4]   # control-only variant; NOT the main multiscale design
+  multiscale_depths_per_model: [16, 8, 4]   # multiscale variant used in the control
   repeats: 200
 
 estimates:
-  # Assumptions used only by `preflight` before any pilot data exists.
+  # cost assumptions for `preflight` (before pilot data exist)
   assumed_mean_output_tokens: 1200
   assumed_output_tokens_per_second: 2000
   assumed_bytes_per_output_token: 4.5
