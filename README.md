@@ -1,185 +1,167 @@
 # rlvr-audit
 
-Code and results for an audit of **within-task heterogeneity of RLVR gains**: on the Countdown task
-from [reasoning-gym](https://github.com/open-thought/reasoning-gym), how much does the improvement of
-a GRPO-trained model over its base model vary from question to question, and how should a fixed
-generation budget be split between more questions and more rollouts per question to measure it?
+Reinforcement learning with verifiable rewards (RLVR) makes a model better at a task on average. This
+repository measures how unevenly that improvement is spread over the questions of one task, and how
+to spend a fixed budget of model generations to measure it well.
 
-For question *i*, let p_i and q_i be the probabilities that one sampled answer of the base model and of
-the RLVR model is correct, and Δ_i = q_i − p_i the gain. The target is
+## The quantity
 
-&nbsp;&nbsp;&nbsp;&nbsp;**W = Var(Δ)** across questions drawn from the task generator.
+Take one question $i$ from the task. Let $p_i$ be the probability that the base model answers it
+correctly in one sampled attempt, and $q_i$ the same probability for the RLVR model. The gain on
+question $i$ is
 
-With n rollouts per question and model, the observed gain d_i = q̂_i − p̂_i carries sampling noise. The
-main estimator removes it:
+$$\Delta_i = q_i - p_i .$$
 
-&nbsp;&nbsp;&nbsp;&nbsp;Ŵ_count = sample variance of d_i − mean of v̂_i,&nbsp;&nbsp;&nbsp;&nbsp;v̂_i = q̂_i(1−q̂_i)/(n−1) + p̂_i(1−p̂_i)/(n−1),
+The target is the variance of the gain across questions drawn from the task generator:
 
-which is unbiased for W (checked by exact enumeration in the tests) and is reported unclipped.
-Intervals: question-level bootstrap (approximate), Hoeffding and a multiscale tail bound (finite-sample).
-Labels use ε = 0.10: W < ε²/4 is "small", W > ε² is "substantial".
+$$W = \operatorname{Var}(\Delta_i) .$$
+
+Its square root $\sqrt{W}$ is the standard deviation of the gain. If RLVR raised every question by the
+same 20 points, $W$ would be $0$. If it turned some questions from hopeless to easy and left the rest
+alone, $W$ would be large. We call $W$ substantial when $W > \varepsilon^2$ and small when
+$W < \varepsilon^2/4$, with $\varepsilon = 0.10$: the gain's standard deviation is above 10 points or
+below 5 points.
+
+**Estimating $W$.** Each model answers each of $m$ questions $n$ times. Let $\hat p_i$ and $\hat q_i$
+be the fractions of correct answers and $d_i = \hat q_i - \hat p_i$ the observed gain. The spread of
+the $d_i$ overstates $W$, because each $d_i$ also carries sampling noise. The estimator subtracts an
+unbiased estimate of that noise:
+
+$$\widehat{W} = s_d^2 - \frac{1}{m}\sum_{i=1}^{m} \hat v_i,
+\qquad
+s_d^2 = \frac{1}{m-1}\sum_{i=1}^{m}\left(d_i - \bar d\right)^2,
+\qquad
+\hat v_i = \frac{\hat p_i(1-\hat p_i)}{n-1} + \frac{\hat q_i(1-\hat q_i)}{n-1},$$
+
+where $\bar d$ is the mean of the $d_i$. Write $v_i = \operatorname{Var}(d_i \mid p_i, q_i)$ for the
+noise variance of $d_i$. Then $\mathbb{E}[s_d^2] = W + \mathbb{E}[v_i]$ and
+$\mathbb{E}[\hat v_i \mid p_i, q_i] = v_i$, so $\widehat{W}$ is unbiased. It is reported unclipped and
+can be negative. Intervals come from a question-level bootstrap (approximate) and from Hoeffding and
+multiscale tail bounds (valid in finite samples).
+
+**Spending a budget.** With a budget of $B$ generations and $n$ rollouts per model, a design covers
+$m = B/(2n)$ questions: more rollouts per question buy less noise per question and fewer questions.
+The variance of $\widehat{W}$ is roughly proportional to $n\,(W + \sigma^2/n)^2$, where
+$\sigma^2 = \mathbb{E}\left[p_i(1-p_i) + q_i(1-q_i)\right]$ is the noise variance of the gain from one
+rollout per model. It is smallest at
+
+$$n^\ast = \frac{\sigma^2}{W} .$$
 
 ## Experiments
 
-Both experiments use the same generator settings and seeds, so they evaluate the same questions:
-an *audit* pool (256 questions × 32 rollouts per model) for budgeted replays and a *reference* pool
-(128 questions × 64 rollouts per model) for the main estimate.
+Both model pairs answer the same Countdown questions from
+[reasoning-gym](https://github.com/open-thought/reasoning-gym): combine 3 or 4 integers from 1 to 100
+with $+$, $-$, $\times$, $\div$, each number exactly once, to reach a target from 1 to 100. Each pair
+answers two pools of questions:
 
-| | Experiment 1 (`EXP=qwen3`) | Experiment 2 (`EXP=deepscaler`) |
+- the **reference pool**, 128 questions with 64 rollouts per model, gives the main estimate of $W$;
+- the **audit pool**, 256 questions with 32 rollouts per model, is the bank for replays. A replay draws
+  a smaller design from the bank ($m$ questions, $n$ rollouts per model, budget $B$) and estimates $W$
+  from it; 200 replays per design show how well each design does.
+
+| | Experiment 1 | Experiment 2 |
 |---|---|---|
 | base model | `Qwen/Qwen3-4B-Base` | `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B` |
 | RLVR model | `Thinking-Space/Qwen3-4B-Base-GRPO` | `agentica-org/DeepScaleR-1.5B-Preview` |
-| prompt | ChatML turn, answer on a final `FINAL: <expr>` line | DeepSeek-R1 turn with `<think>`, answer in `\boxed{}` |
-| decoding | T = 0.7, top_p = 1.0, ≤ 4,096 new tokens | T = 0.6, top_p = 0.95, ≤ 32,768 new tokens |
-| verifier | `countdown-strict-v3` | `countdown-boxed-v5` |
+| answer format | last line `FINAL: <expression>` | `\boxed{<expression>}` after reasoning in `<think>` |
+| sampling | temperature 0.7, top-p 1.0, up to 4,096 tokens | temperature 0.6, top-p 0.95, up to 32,768 tokens |
 | config | `configs/countdown_default.yaml` | `configs/deepscaler_countdown.yaml` |
 | compute | 41 M output tokens, 1.3 H200-hours | 384 M output tokens, 12.9 H200-hours |
 
-Task: 3–4 integers in [1, 100], target in [1, 100], operators + − × ÷, each number used exactly once.
-
-## Results (reference pool)
+## Results
 
 | | Experiment 1 | Experiment 2 |
 |---|---:|---:|
 | base accuracy | 0.8% | 58.5% |
 | RLVR accuracy | 42.9% | 79.4% |
-| mean gain | 0.421 | 0.209 |
-| Ŵ_count [95% bootstrap] | 0.0327 [0.0244, 0.0411] | 0.0174 [0.0108, 0.0250] |
-| Ŵ_pair (split-half) | 0.0284 | 0.0142 |
-| label (ε = 0.10) | substantial (approximate) | substantial (approximate) |
-| naive variance / Ŵ_count | 1.10 | 1.24 |
-| share of W between 3- and 4-number questions | 38% [26%, 50%] | 1% [−1%, 7%] |
-| Ŵ_count on the audit pool | 0.0344 | 0.0138 |
+| mean gain $\bar d$ | 0.421 | 0.209 |
+| $\widehat{W}$, reference pool [95% bootstrap] | 0.0327 [0.0244, 0.0411] | 0.0174 [0.0108, 0.0250] |
+| $\sqrt{\widehat{W}}$ | 0.18 | 0.13 |
+| $\widehat{W}$, audit pool | 0.0344 | 0.0138 |
+| $\sigma^2$ and $n^\ast$ | 0.22 and 7 | 0.27 and 16 |
+| best $n$ in replays | 8 | 16 |
 
-Further findings, with details in `results/<experiment>/report.md`:
+1. **The gains are uneven.** The gain's standard deviation across questions is 18 points against a
+   mean gain of 42 points in experiment 1, and 13 points against 21 points in experiment 2. In both,
+   the bootstrap interval lies above $\varepsilon^2 = 0.01$.
+2. **The noise correction matters.** Without it, the spread of the $d_i$ overstates $W$ by 10% and 24%,
+   even with 64 rollouts per model. When both arms are halves of one model's rollouts, so that
+   $W = 0$, the corrected estimate centers on 0 and at most about 2% of replays call $W$ substantial.
+3. **The best design can be computed in advance.** The replays favor $n = 8$ and $n = 16$ rollouts per
+   model, next to $n^\ast \approx 7$ and $16$.
+4. **Finite-sample bounds are too wide at these budgets.** The Hoeffding and multiscale tail intervals
+   reach no conclusion; the bootstrap intervals do.
+5. **The sources differ between the pairs.** In experiment 1, whether a question has 3 or 4 numbers
+   explains 38% of $W$ (95% interval 26% to 50%), and about 30% of the RLVR model's solved answers fail
+   the answer format, at a similar rate on every question, which shrinks $W$. In experiment 2 the
+   number count explains about 1%. There the strict verifier puts the RLVR model 21 points ahead, but
+   if a correct expression anywhere in the output counts, the lead is 6 points (82% against 76%). Most
+   of the gain is the RLVR model stopping with a boxed answer; the base model often writes a correct
+   expression and keeps going until the token limit.
 
-- In budgeted replays the best uniform depth is n = 8 (experiment 1) and n = 16 (experiment 2),
-  close to n\* = σ²/W ≈ 7 and ≈ 16, where σ² is the single-rollout noise variance.
-- In same-checkpoint controls (true W = 0) the noise-corrected estimates center on 0, and at most about
-  2% of replays are labelled substantial.
-- The finite-sample intervals (Hoeffding, multiscale tail bound) are inconclusive at these budgets.
-- Experiment 1: about 30% of the RLVR model's solved answers fail the answer format, at a nearly constant
-  rate across questions, which scales W down.
-- Experiment 2: counting a correct expression anywhere in the output, the base model reaches 76% and
-  the RLVR model 82%, so about 70% of the strict gain comes from delivering the answer (many base
-  outputs run to the token cap after writing a correct expression). Details in `failure_modes.md`.
+Each experiment's full report is `results/<experiment>/report.md`.
 
-## Repository layout
+## Reproducing
 
-```text
-src/rlvr_audit/        package (CLI: python -m rlvr_audit <command>)
-  questions.py           question pools from the reasoning-gym generator (disjoint seed blocks)
-  prompting.py           prompt formats, identical input string for both models
-  generation.py          vLLM / Transformers backends, resumable collection with a cost ledger
-  verifier.py            versioned strict verifier (ast-based, exact rationals)
-  scoring.py             scores raw generations with a verifier version
-  estimators.py          W_count, W_pair, bootstrap, Hoeffding
-  tail_bounds.py         multiscale Clopper-Pearson tail interval for W
-  decomposition.py       W = within-group + between-group (bias-corrected)
-  allocation.py          budget allocation of the designs
-  replay.py              budgeted replays with restricted access to one collected bank
-  failure_modes.py       failure categories, question dependence (ICC), W split by operators
-  reporting.py           figures and report.md
-  handoff.py             exports results without raw outputs
-  cli.py                 all commands
-configs/               one config per experiment (frozen configs are written next to them)
-scripts/               one Slurm script per stage, run_all.sh as the master script
-results/               released results of both experiments (no raw generations)
-tests/                 unit tests and an end-to-end test with a mock backend
-docs/TORCH_HPC_PLAYBOOK.md   notes on running GPU jobs on NYU Torch (in Chinese)
-```
+The steps below go from seconds to GPU-hours.
 
-## Installation
-
-Python ≥ 3.10. For the analysis and the tests:
+### 1. Install and test (CPU, seconds)
 
 ```bash
 git clone https://github.com/samohtaerg/587-Final.git
 cd 587-Final
 pip install -e ".[test]"
-python -m pytest -q          # 173 tests, about 20 s, no GPU
+python -m pytest -q          # 173 tests, including both pipelines end to end with a mock model
 ```
 
-For generation, add vLLM (`pip install -e ".[vllm,test]"`) or the Transformers backend
-(`pip install -e ".[hf,test]"` and `engine.backend: transformers` in the config). The reported
-runs used Python 3.12, torch 2.14 (CUDA 13.0), vLLM 0.34 and transformers 5.22 on one NVIDIA H200
-per job; `results/<experiment>/manifest.json` records the exact package versions.
+### 2. Recompute the analysis from the released scores (CPU, minutes)
 
-## Reproducing the analysis from the released scores (CPU, minutes)
-
-`results/<experiment>/scores.parquet` holds the verifier outcome of every rollout. From it,
-`scripts/16_reanalyze.sh` recomputes the reference estimates, the 200 budgeted replays, the
-same-checkpoint controls, the figures and the report for both experiments, then checks that
-`reference_summary.json` and `replay_results.parquet` match the released files:
+`results/<experiment>/scores.parquet` records whether each rollout was correct. From it, one command
+recomputes the estimates, the replays, the figures and the report for both experiments, and checks
+that the estimates and replays match the released files:
 
 ```bash
 bash scripts/16_reanalyze.sh
-# reanalysis/exp1_qwen3/artifacts/report.md, reanalysis/exp2_deepscaler/artifacts_deepscaler/report.md
 ```
 
-The failure-mode analysis (`failure-modes`) also searches the raw outputs; those are listed with size,
-line count and sha256 in `results/<experiment>/RAW_DATA.tsv`.
+The output goes to `reanalysis/`. The failure analysis in point 5 also reads the raw outputs, which
+`results/<experiment>/RAW_DATA.tsv` lists with their sha256.
 
-## Reproducing the experiments (GPU, Slurm)
+### 3. Re-run the experiments (GPU, Slurm)
 
-The scripts target a Slurm cluster (tested on NYU Torch). Run them from the repository root; logs go
-to `logs/`. Put `EXP=deepscaler` in front of a command for experiment 2; the default is experiment 1.
-
-### Cluster setup (once)
+The scripts run on a Slurm cluster with one GPU per job. The reported runs used NVIDIA H200 GPUs with
+Python 3.12, PyTorch 2.14, vLLM 0.34 and transformers 5.22. Run every command from the repository root.
 
 ```bash
+# once
 echo 'export SBATCH_ACCOUNT=<your_slurm_account>' >> ~/.bashrc && source ~/.bashrc
-sbatch scripts/00_setup_env.sh     # builds the environment on a compute node (30-60 min)
-```
+sbatch scripts/00_setup_env.sh          # builds the environment in $SCRATCH and runs the tests
 
-`00_setup_env.sh` installs a self-contained Python 3.12 with uv, creates the virtual environment in
-`$SCRATCH/rlvr-audit-venv`, uses `$SCRATCH/hf_cache` for model weights, and ends with a CUDA check and
-the test suite. Set `VENV_DIR` or `HF_HOME` to change the locations.
+# experiment 1
+sbatch scripts/01_preflight.sh
+sbatch --constraint=h200 scripts/02_pilot.sh
+MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh
+bash scripts/run_all.sh h200
 
-### Experiment 1
-
-```bash
-sbatch scripts/01_preflight.sh                     # environment, Hub access, lineage, tokenizers, seeds, budget (no inference)
-sbatch --constraint=h200 scripts/02_pilot.sh       # pilot: 24 questions x 8 rollouts x 2 models
-# read artifacts/pilot/pilot_review.md and pilot_summary.json
-MAX_NEW_TOKENS=4096 bash scripts/03_freeze.sh      # writes configs/frozen.yaml and the formal question pools
-bash scripts/run_all.sh h200                       # on a login node: collection chain, then analysis and report
-bash scripts/13_status.sh                          # progress, queued jobs, spent budget
-```
-
-### Experiment 2
-
-```bash
+# experiment 2
 EXP=deepscaler sbatch scripts/01_preflight.sh
 EXP=deepscaler PILOT_MAX_NEW_TOKENS=32768 sbatch --constraint=h200 scripts/02_pilot.sh
-EXP=deepscaler MAX_NEW_TOKENS=32768 bash scripts/03_freeze.sh   # writes configs/frozen_deepscaler.yaml
-EXP=deepscaler LANES=4 bash scripts/run_all.sh h200             # four GPUs in parallel
-EXP=deepscaler bash scripts/13_status.sh
+EXP=deepscaler MAX_NEW_TOKENS=32768 bash scripts/03_freeze.sh
+EXP=deepscaler LANES=4 bash scripts/run_all.sh h200
+
+# progress at any time
+bash scripts/13_status.sh               # EXP=deepscaler for experiment 2
 ```
 
-`03_freeze.sh` accepts a `MAX_NEW_TOKENS` value that a pilot round has used. Before the freeze,
-`scripts/11_compare_verifiers.sh` re-scores the pilot with every verifier version and
-`scripts/12_pilot_diagnose.sh` summarizes truncation and answer placement.
+- `01_preflight.sh` checks the GPU, the packages, the models, their tokenizers and the budget.
+- `02_pilot.sh` runs 24 questions, so you can read sample outputs in `artifacts/pilot/` first.
+- `03_freeze.sh` writes the frozen config and draws the formal questions; every later step checks
+  the config against it.
+- `run_all.sh` submits a chain of 29-minute GPU jobs that resume one another until collection is done,
+  then one CPU job that scores, analyzes and writes the report to `artifacts/`
+  (`artifacts_deepscaler/` for experiment 2). `LANES=4` collects on four GPUs at once.
 
-### What `run_all.sh` does
-
-It checks the environment and the frozen config on the login node, then submits a chain of
-29-minute GPU jobs (`04_collect.sh`). Each job generates until its time budget, writes every chunk of
-256 requests to disk before updating the cost ledger, and submits the next job, which resumes where
-the previous one stopped. With `LANES=4` four chains run in parallel, one per (pool, model) pair, with
-budget caps applied to their combined ledgers. When collection is complete, a CPU job
-(`05_analysis.sh`) runs scoring, the reference analysis, replays and controls, failure modes, figures
-and the report. Single stages can be re-run with `06_score.sh` to `10_failure_modes.sh`.
-`15_publish_results.sh` exports the results without raw outputs into `results/` and pushes them.
-
-Per-request seeds are fixed (`sha256(master_seed | pool | record_id | model_revision | rollout_index)`)
-and the model revisions are pinned in the configs. vLLM output can still vary with the GPU type and
-library versions, so a new collection reproduces the statistics of the released one at the level of
-sampling noise.
-
-### Without Slurm
-
-The same stages through the CLI, from the repository root:
+Without Slurm, the same steps run from the command line:
 
 ```bash
 python -m rlvr_audit preflight         --config configs/countdown_default.yaml
@@ -194,38 +176,47 @@ python -m rlvr_audit failure-modes     --config configs/frozen.yaml
 python -m rlvr_audit report            --config configs/frozen.yaml
 ```
 
-Exit codes: 0 done; 2 configuration or data-integrity error; 3 physical budget cap reached (progress
-is saved; the analysis then runs in descriptive mode); 4 time budget of the job used with work left.
+The configs pin the model commits, and every request has a fixed seed. Generated text can still
+change with the GPU type and library versions, so a new run reproduces the statistics up to sampling
+noise.
 
 ## Released results
 
-Each `results/<experiment>/` folder (`exp1_qwen3`, `exp2_deepscaler`) contains:
+`results/exp1_qwen3/` and `results/exp2_deepscaler/` hold everything except the raw generations:
 
 | file | content |
 |---|---|
-| `report.md`, `figures/` | report and figures |
-| `frozen_config.yaml` | the frozen configuration that produced all formal data |
-| `manifest.json` | model and tokenizer commits, generator, decoding, engine fingerprints, collection runs |
-| `questions.jsonl`, `questions/` | all questions with the generator's reference solution |
-| `scores.parquet`, `scores_<verifier>.parquet` | per-rollout outcome, failure reason and output length |
-| `reference_summary.json` | estimates, intervals and decompositions on the reference pool |
-| `replay_results.parquet`, `replay_consumption.parquet` | budgeted replays and the rollouts each replay drew |
-| `control_results.parquet` | same-checkpoint controls |
-| `failure_modes.{json,md}`, `failure_examples.md` | failure analysis with example outputs |
-| `physical_costs*.json` | generations, tokens and wall time actually spent |
-| `pilot/` | pilot summaries, reviews and diagnoses |
-| `RAW_DATA.tsv` | the raw generation files with size, line count and sha256 |
+| `report.md`, `figures/` | the report and its figures |
+| `frozen_config.yaml`, `manifest.json` | the exact configuration, model commits, package versions and runs |
+| `questions/` | every question with the generator's solution |
+| `scores.parquet` | one row per rollout: correct or not, failure reason, output length |
+| `reference_summary.json` | the estimates and intervals on the reference pool |
+| `replay_results.parquet`, `control_results.parquet` | replays and same-model controls |
+| `replay_consumption.parquet` | which questions and rollouts each replay drew |
+| `failure_modes.md`, `failure_examples.md` | why each model fails, with example outputs |
+| `pilot/` | pilot summaries and sample outputs |
+| `RAW_DATA.tsv` | size, line count and sha256 of each raw generation file |
 
-Replay draws depend only on seeds and designs, so the two experiments' replays use the same questions
-and rollout indices (their `replay_consumption.parquet` files are identical) and can be compared
-replay by replay.
+The replays depend only on seeds, so the two experiments' replays draw the same questions and rollout
+indices and can be compared one by one.
 
-## Tests
+## Code
 
-```bash
-python -m pytest -q
+```text
+src/rlvr_audit/
+  questions.py      question pools from the reasoning-gym generator
+  prompting.py      one input string, identical for both models
+  generation.py     vLLM and Transformers backends; resumable collection with a budget ledger
+  verifier.py       strict answer checking (parsed with ast, exact fractions)
+  estimators.py     the estimator of W, bootstrap and Hoeffding intervals
+  tail_bounds.py    multiscale tail interval for W
+  decomposition.py  W split into between-group and within-group parts
+  replay.py         budgeted replays on the audit bank
+  failure_modes.py  why answers fail, and how much that depends on the question
+  reporting.py      figures and report
+  cli.py            the commands above
+configs/            one config per experiment
+scripts/            one Slurm script per stage; run_all.sh runs the chain
+tests/              unit tests and end-to-end runs with a mock model
+docs/TORCH_HPC_PLAYBOOK.md   notes on running jobs on NYU Torch (in Chinese)
 ```
-
-The tests cover verifier edge cases, estimator values against hand calculations and exact enumeration,
-budget accounting and replay isolation, tail-bound integration, resume behaviour, and an end-to-end run
-of every CLI stage for both experiments with a mock backend (`RLVR_AUDIT_ALLOW_MOCK=1`, set by the tests).
